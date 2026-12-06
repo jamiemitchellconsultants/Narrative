@@ -1,11 +1,15 @@
 name: Refresh narrative proposals
 
-# Proposals are cut from their merge commit, so when another entry lands first the compiled
-# narrative collides. This merges the default branch into each open proposal and recompiles it.
-# A push refresh can finish before maintenance creates its proposal. Refresh again after
-# maintenance completes, with a manual recovery path for proposals that already missed a push.
+# Proposals are cut from their merge commit and target the branch that commit is on, so when
+# another entry lands there first the compiled narrative collides. This merges each open
+# proposal's own base branch into it and recompiles it. A push refresh can finish before
+# maintenance creates its proposal. Refresh again after maintenance completes, with a manual
+# recovery path for proposals that already missed a push.
 on:
   push:
+    branches:
+      - "**"
+      - "!automation/narrative-pr-*"
     paths:
       - ".project-narrative.json"
       - "narrative/**"
@@ -26,7 +30,7 @@ concurrency:
 jobs:
   refresh:
     if: >-
-      (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch) ||
+      github.event_name == 'push' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

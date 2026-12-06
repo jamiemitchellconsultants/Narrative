@@ -60,9 +60,11 @@ Preserve these behaviors unless a reviewed decision explicitly changes them:
 - The maintenance action ignores unmerged or unlabelled pull requests without fabricating entries.
 - A qualifying merged pull request missing any required narrative section fails visibly.
 - The action creates or force-updates `automation/narrative-pr-<number>` and opens a separate draft
-  proposal rather than committing accepted history directly to the default branch.
-- In `refresh` mode the action merges the default branch into each open
-  `automation/narrative-pr-<number>` branch of the same repository and recompiles the output. It
+  proposal against the branch the source pull request merged into, rather than committing accepted
+  history directly to that branch or proposing it to a different one.
+- In `refresh` mode the action merges each open `automation/narrative-pr-<number>` branch of the
+  same repository with that proposal's own base branch and recompiles the output. A push refreshes
+  only the proposals targeting the pushed branch and never treats a proposal branch as a base. It
   resolves a conflict only when the compiled output is the sole conflicting file, commits only
   after `narrative check` passes, never force-pushes, and otherwise leaves the branch unchanged and
   fails visibly.
