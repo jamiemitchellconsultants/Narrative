@@ -23,10 +23,13 @@ function refreshAction(work, eventName, payload, pulls = []) {
   const api = join(scratch, "api.mjs");
   writeFileSync(event, JSON.stringify({ repository: { default_branch: "main" }, ...payload }));
   // Only the remote API is replaced: the runner, Git operations, compilation and push are real.
+  // Mirrors the real list endpoint, including its optional base-branch filter.
   writeFileSync(api, `globalThis.fetch = async (url) => {
-    if (url !== "https://api.github.com/repos/owner/app/pulls?state=open&base=main&per_page=100&page=1")
-      throw new Error("Unexpected API request: " + url);
-    return { ok: true, json: async () => JSON.parse(process.env.TEST_REFRESH_PULLS) };
+    const match = /^https:\\/\\/api\\.github\\.com\\/repos\\/owner\\/app\\/pulls\\?state=open(?:&base=([^&]+))?&per_page=100&page=1$/.exec(url);
+    if (!match) throw new Error("Unexpected API request: " + url);
+    const base = match[1] && decodeURIComponent(match[1]);
+    const pulls = JSON.parse(process.env.TEST_REFRESH_PULLS).filter((pull) => !base || pull.base?.ref === base);
+    return { ok: true, json: async () => pulls };
   };`);
   return spawnSync(process.execPath, ["--import", api, resolve("action/github-refresh.mjs")], {
     cwd: work, encoding: "utf8",
@@ -90,21 +93,32 @@ function addEntry(work, file, slug, date) {
   commitAll(work, `add ${slug}`);
 }
 
-function proposal(work, number, file, slug, date) {
+function proposal(work, number, file, slug, date, base = "main") {
   const branch = `automation/narrative-pr-${number}`;
-  git(work, "switch", "-q", "-c", branch, "main");
+  git(work, "switch", "-q", "-c", branch, base);
   addEntry(work, file, slug, date);
   git(work, "push", "-q", "origin", branch);
-  git(work, "switch", "-q", "main");
+  git(work, "switch", "-q", base);
   return branch;
 }
 
-function advanceMain(work, change) {
-  git(work, "switch", "-q", "main");
+function advance(work, base, change) {
+  git(work, "switch", "-q", base);
   change();
-  git(work, "push", "-q", "origin", "main");
+  git(work, "push", "-q", "origin", base);
   git(work, "fetch", "-q", "origin");
 }
+
+const advanceMain = (work, change) => advance(work, "main", change);
+
+function releaseBranch(work) {
+  git(work, "switch", "-q", "-c", "release/2.x", "main");
+  git(work, "push", "-q", "origin", "release/2.x");
+  git(work, "switch", "-q", "main");
+}
+
+const listed = (branch, base) => ({ number: Number(branch.split("-").pop()),
+  head: { ref: branch, repo: { full_name: "owner/app" } }, base: { ref: base } });
 
 test("recompiles a proposal whose only conflict is the compiled output", () => {
   const { work } = scenario();
@@ -219,7 +233,7 @@ test("a successful maintenance completion repairs a proposal created after the p
   git(work, "push", "-q", "origin", branch);
   const result = refreshAction(work, "workflow_run", {
     action: "completed", workflow_run: { conclusion: "success" },
-  }, [{ number: 10, head: { ref: branch, repo: { full_name: "owner/app" } } }]);
+  }, [{ number: 10, head: { ref: branch, repo: { full_name: "owner/app" } }, base: { ref: "main" } }]);
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /merged main and recompiled/);
@@ -235,7 +249,7 @@ test("manual refresh repairs an existing conflicted proposal", () => {
   const branch = proposal(work, 10, "20260919-plan.md", "plan", "2026-09-19");
   advanceMain(work, () => addEntry(work, "20260919-design.md", "design", "2026-09-19"));
   const result = refreshAction(work, "workflow_dispatch", {},
-    [{ number: 10, head: { ref: branch, repo: { full_name: "owner/app" } } }]);
+    [{ number: 10, head: { ref: branch, repo: { full_name: "owner/app" } }, base: { ref: "main" } }]);
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /merged main and recompiled/);
@@ -251,15 +265,62 @@ test("unrelated or unsuccessful events leave proposal branches untouched", () =>
   const before = git(work, "rev-parse", `origin/${branch}`);
   for (const [name, payload] of [
     ["push", { ref: "refs/heads/feature" }],
+    ["push", { ref: `refs/heads/${branch}` }],
+    ["push", { ref: "refs/tags/v1.0.0" }],
     ["workflow_run", { action: "completed", workflow_run: { conclusion: "failure" } }],
     ["workflow_run", { action: "completed", workflow_run: { conclusion: "cancelled" } }],
     ["workflow_run", { action: "requested", workflow_run: { conclusion: "success" } }],
     ["pull_request", { ref: "refs/heads/main" }],
   ]) {
     const result = refreshAction(work, name, payload,
-      [{ number: 10, head: { ref: branch, repo: { full_name: "owner/app" } } }]);
+      [{ number: 10, head: { ref: branch, repo: { full_name: "owner/app" } }, base: { ref: "main" } }]);
     assert.equal(result.status, 0, result.stderr);
     git(work, "fetch", "-q", "origin");
     assert.equal(git(work, "rev-parse", `origin/${branch}`), before, name);
   }
+});
+
+// A decision merged into a release branch is proposed against that branch, so its proposal must be
+// kept current with the release branch. Merging the default branch would drag unrelated history in.
+test("a push to a non-default branch refreshes only the proposals targeting it, from that branch", () => {
+  const { work } = scenario();
+  releaseBranch(work);
+  const release = proposal(work, 10, "20260919-plan.md", "plan", "2026-09-19", "release/2.x");
+  const onMain = proposal(work, 11, "20260919-queue.md", "queue", "2026-09-19");
+  advance(work, "release/2.x", () => addEntry(work, "20260919-design.md", "design", "2026-09-19"));
+  advanceMain(work, () => addEntry(work, "20260919-cache.md", "cache", "2026-09-19"));
+  const mainBefore = git(work, "rev-parse", `origin/${onMain}`);
+
+  const result = refreshAction(work, "push", { ref: "refs/heads/release/2.x" },
+    [listed(release, "release/2.x"), listed(onMain, "main")]);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /merged release\/2\.x and recompiled/);
+  git(work, "fetch", "-q", "origin");
+  git(work, "merge-base", "--is-ancestor", "origin/release/2.x", `origin/${release}`);
+  assert.equal(git(work, "rev-parse", `origin/${release}`), git(work, "rev-parse", "HEAD"));
+  // Only the release branch was merged: main's newer entry must not leak into the proposal.
+  assert.deepEqual(readdirSync(join(work, "narrative/entries")).sort(), ["20260919-design.md", "20260919-plan.md"]);
+  narrative(work, "check");
+  assert.equal(git(work, "rev-parse", `origin/${onMain}`), mainBefore, "a main proposal must wait for a push to main");
+});
+
+test("a manual refresh merges each proposal's own base branch", () => {
+  const { work } = scenario();
+  releaseBranch(work);
+  const release = proposal(work, 10, "20260919-plan.md", "plan", "2026-09-19", "release/2.x");
+  const onMain = proposal(work, 11, "20260919-queue.md", "queue", "2026-09-19");
+  advance(work, "release/2.x", () => addEntry(work, "20260919-design.md", "design", "2026-09-19"));
+  advanceMain(work, () => addEntry(work, "20260919-cache.md", "cache", "2026-09-19"));
+
+  const result = refreshAction(work, "workflow_dispatch", {},
+    [listed(release, "release/2.x"), listed(onMain, "main")]);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, new RegExp(`#10 ${release}: merged release/2\\.x and recompiled`));
+  assert.match(result.stdout, new RegExp(`#11 ${onMain}: merged main and recompiled`));
+  git(work, "fetch", "-q", "origin");
+  const files = (ref) => git(work, "ls-tree", "--name-only", `${ref}:narrative/entries`).split("\n").sort();
+  assert.deepEqual(files(`origin/${release}`), ["20260919-design.md", "20260919-plan.md"]);
+  assert.deepEqual(files(`origin/${onMain}`), ["20260919-cache.md", "20260919-queue.md"]);
 });

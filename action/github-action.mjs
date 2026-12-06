@@ -79,6 +79,9 @@ execFileSync("git", ["commit", "-m", `docs: propose narrative for PR #${pr.numbe
 execFileSync("git", ["push", "--force", "origin", branch], { stdio: "inherit" });
 
 const [owner, repo] = repository.split("/");
+// Propose against the branch the decision merged into. The proposal is cut from that merge commit,
+// so any other base would carry that branch's unrelated history into the review diff.
+const base = pr.base?.ref || event.repository.default_branch;
 const existing = await request(`/repos/${owner}/${repo}/pulls?state=open&head=${owner}:${encodeURIComponent(branch)}`);
 if (!existing.length) {
   await request(`/repos/${owner}/${repo}/pulls`, {
@@ -86,10 +89,10 @@ if (!existing.length) {
     body: JSON.stringify({
       title: `docs: propose narrative for PR #${pr.number}`,
       head: branch,
-      base: event.repository.default_branch,
+      base,
       body: `Generated from the evidence and explicit narrative sections in #${pr.number}. Review the fragment as an interpretation before merging.`,
       draft: true,
     }),
   });
 }
-console.log(`Created reviewed narrative proposal on ${branch}`);
+console.log(`Created reviewed narrative proposal on ${branch} targeting ${base}`);

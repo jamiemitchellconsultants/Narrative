@@ -25,7 +25,7 @@ scaffolds:
 - `Narrative.md` — the compiled projection (do not hand-edit afterwards)
 - `.github/workflows/maintain-narrative.yml` — post-merge capture on labelled, merged PRs
 - `.github/workflows/validate-narrative.yml` — deterministic PR validation
-- `.github/workflows/refresh-narrative.yml` — recompiles open proposals after the default branch
+- `.github/workflows/refresh-narrative.yml` — recompiles open proposals after their base branch
   moves and after maintenance completes, with manual refresh for existing conflicts in `Narrative.md`
 - `.github/pull_request_template.md` — the three narrative sections the processor consumes
 

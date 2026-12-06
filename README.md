@@ -15,10 +15,12 @@ can review the wording before it becomes part of the repository's accepted recor
 2. The project PR is reviewed and merged normally.
 3. A GitHub Actions workflow runs the external Project Narrative action.
 4. The action creates one fragment under `narrative/entries/` and recompiles `Narrative.md`.
-5. The action pushes `automation/narrative-pr-<number>` and opens a draft narrative PR.
+5. The action pushes `automation/narrative-pr-<number>` and opens a draft narrative PR against
+   the branch the project PR merged into — the default branch or any other, such as a release or
+   long-lived feature branch.
 6. A human reviews and merges that draft to accept the wording into the project record.
-7. When another entry reaches the default branch first, a refresh workflow merges the default
-   branch into each open proposal and recompiles `Narrative.md`, so proposals stay mergeable.
+7. When another entry reaches that branch first, a refresh workflow merges each open proposal's own
+   base branch into it and recompiles `Narrative.md`, so proposals stay mergeable.
 
 Accepted fragments stay in the target repository. `Narrative.md` is a deterministic projection and
 must not be hand-edited. Slugs are durable identities; displayed entry numbers are derived. AI may
@@ -222,21 +224,26 @@ fragments.
 ### 8a. Keep open proposals mergeable
 
 Each proposal is cut from its own merge commit and carries a freshly compiled `Narrative.md`. When
-two proposals are open at once, whichever merges second conflicts on `Narrative.md` — never on its
-fragment, because fragment filenames are unique. The compiled file is a projection, so the correct
-resolution is always to merge the default branch and recompile, never to hand-merge.
+two proposals are open against the same branch, whichever merges second conflicts on `Narrative.md`
+— never on its fragment, because fragment filenames are unique. The compiled file is a projection,
+so the correct resolution is always to merge the proposal's base branch and recompile, never to
+hand-merge.
 
 Create `.github/workflows/refresh-narrative.yml` to do that automatically:
 
 ```yaml
 name: Refresh narrative proposals
 
-# Proposals are cut from their merge commit, so when another entry lands first the compiled
-# narrative collides. This merges the default branch into each open proposal and recompiles it.
-# A push refresh can finish before maintenance creates its proposal. Refresh again after
-# maintenance completes, with a manual recovery path for proposals that already missed a push.
+# Proposals are cut from their merge commit and target the branch that commit is on, so when
+# another entry lands there first the compiled narrative collides. This merges each open
+# proposal's own base branch into it and recompiles it. A push refresh can finish before
+# maintenance creates its proposal. Refresh again after maintenance completes, with a manual
+# recovery path for proposals that already missed a push.
 on:
   push:
+    branches:
+      - "**"
+      - "!automation/narrative-pr-*"
     paths:
       - ".project-narrative.json"
       - "narrative/**"
@@ -257,7 +264,7 @@ concurrency:
 jobs:
   refresh:
     if: >-
-      (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch) ||
+      github.event_name == 'push' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -275,12 +282,15 @@ jobs:
 
 After a narrative push, successful completion of `Maintain project narrative`, or a manual run,
 `refresh` lists open pull requests
-whose head is this repository's own `automation/narrative-pr-<number>` branch and, for each one:
+whose head is this repository's own `automation/narrative-pr-<number>` branch and merges each one's
+own base branch into it. A push refreshes only the proposals targeting the pushed branch; maintenance
+completion and manual runs refresh every proposal. Pushes to proposal branches are ignored. For each
+proposal:
 
 | Situation | Result |
 |---|---|
-| The proposal already contains the default branch | Nothing |
-| The default branch moved but the merged `Narrative.md` is still fresh | Nothing |
+| The proposal already contains its base branch | Nothing |
+| The base branch moved but the merged `Narrative.md` is still fresh | Nothing |
 | The only conflict is the compiled output, or the merged output is stale | Merge commit that recompiles the output, pushed without force |
 | Any other file conflicts | No change; the run fails naming the files, for a human to resolve |
 | The merged fragments do not validate (for example a duplicate slug) | No change; the run fails with the validation error |
@@ -288,7 +298,7 @@ whose head is this repository's own `automation/narrative-pr-<number>` branch an
 Every pushed commit has passed `narrative check` before it is pushed. Because pushes made with
 `GITHUB_TOKEN` do not start other workflows, the validation workflow does not re-run on the
 refreshed commit; the check inside `refresh` stands in for it. A push rejected because the branch
-moved during the run is reported as a warning and retried on the next push to the default branch.
+moved during the run is reported as a warning and retried on the next push to its base branch.
 
 **Existing installations:** update the refresh workflow to the example above; `narrative install`
 never overwrites an existing file. The completion trigger closes a race where a push refresh sees
@@ -296,6 +306,18 @@ no proposals while maintenance is still creating one from an older merge commit.
 name in `workflow_run.workflows` aligned with your maintenance workflow name. The refresh checks out
 only the default branch and reads no artifacts or code from the completed run. Existing push-only
 workflows remain compatible, but do not receive the race fix until updated.
+
+**Proposals follow the source PR's base branch.** Earlier versions always opened the proposal against
+the default branch, even when the labelled PR merged elsewhere, so the proposal's diff carried that
+branch's unrelated history. The proposal now targets the branch the PR merged into, and its entry
+reaches the default branch when that branch does. Nothing changes for PRs that merge to the default
+branch. To keep proposals on other branches refreshed by push, update the refresh workflow to the
+example above: it now triggers on pushes to any branch except `automation/narrative-pr-*`, and the
+older default-branch-only condition never refreshes a proposal on another branch (maintenance
+completion and manual runs still do, once the action is updated). A push to a non-default branch
+runs that branch's copy of the workflow, so a branch cut before installation needs the workflows
+merged into it before its pushes refresh anything; the checkout still runs the default branch's
+files.
 
 ### 9. Add the PR-authoring template
 
@@ -391,7 +413,8 @@ Open **Actions → Maintain project narrative**. A successful run should:
 - create `narrative/entries/<YYYYMMDD>-<title-slug>.md`;
 - regenerate `Narrative.md`;
 - push `automation/narrative-pr-<source-pr-number>`; and
-- open `docs: propose narrative for PR #<source-pr-number>` as a draft PR.
+- open `docs: propose narrative for PR #<source-pr-number>` as a draft PR against the branch the
+  project PR merged into.
 
 The fragment records the source PR URL and merge commit as evidence. It records the underlying
 decision as `accepted` because that decision was already accepted by merging the labelled project
@@ -552,7 +575,7 @@ branch in a custom runner, remove or rename that local branch before retrying.
 
 Another entry merged first. The refresh workflow repairs this after the next narrative push or
 successful maintenance completion. Use its **Run workflow** button to repair an existing proposal
-without waiting for another merge. To resolve it by hand, merge the default
+without waiting for another merge. To resolve it by hand, merge the proposal's base
 branch into the proposal branch, take either side of `Narrative.md`, run `narrative compile` and
 `narrative check`, and commit. Never reconcile the conflict markers.
 

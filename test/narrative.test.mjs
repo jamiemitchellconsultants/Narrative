@@ -156,7 +156,10 @@ test("scaffolded workflows reference the action and the required label", () => {
   assert.match(refresh, /mode: refresh/);
   assert.match(refresh, /github-token: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
   assert.match(refresh, /fetch-depth: 0/);
-  assert.match(refresh, /github\.ref_name == github\.event\.repository\.default_branch/);
+  // Proposals target their source PR's base, so pushes to any branch refresh; proposal branches never do.
+  assert.match(refresh, /branches:\n\s+- "\*\*"\n\s+- "!automation\/narrative-pr-\*"/);
+  assert.match(refresh, /github\.event_name == 'push' \|\|/);
+  assert.doesNotMatch(refresh, /github\.ref_name == github\.event\.repository\.default_branch/);
 });
 
 test("runs the CLI through an npm-style executable symlink", () => {
