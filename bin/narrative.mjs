@@ -11,10 +11,15 @@ export const DEFAULT_CONFIG = {
   preamble: "narrative/preamble.md",
   output: "Narrative.md",
   summaryMaxCharacters: 240,
+  // The kind a proposal records when its pull request supplies no recognised `## Narrative Kind`.
+  defaultKind: "product",
 };
 
 const REQUIRED_META = ["date", "slug", "title", "summary", "kind", "status"];
-const ALLOWED_KINDS = new Set(["architecture", "product", "governance", "operational", "correction", "experiment"]);
+// Display order for guidance and error messages; validation uses the set.
+export const NARRATIVE_KINDS = ["product", "architecture", "governance", "operational", "correction", "experiment"];
+const ALLOWED_KINDS = new Set(NARRATIVE_KINDS);
+const KIND_LIST = NARRATIVE_KINDS.join(", ");
 const ALLOWED_STATUS = new Set(["proposed", "accepted", "superseded"]);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -27,7 +32,9 @@ export function loadConfig(path = ".project-narrative.json") {
   if (!existsSync(path)) return { ...DEFAULT_CONFIG };
   const parsed = JSON.parse(readFileSync(path, "utf8"));
   if (parsed.schemaVersion !== 1) throw new Error(`${path}: schemaVersion must be 1`);
-  return { ...DEFAULT_CONFIG, ...parsed };
+  const config = { ...DEFAULT_CONFIG, ...parsed };
+  if (!ALLOWED_KINDS.has(config.defaultKind)) throw new Error(`${path}: defaultKind must be one of ${KIND_LIST}`);
+  return config;
 }
 
 function quote(value) {
@@ -212,7 +219,12 @@ export const TEMPLATE_NARRATIVE_BLOCK = `## Narrative classification
   operational, correction, or experimental decision.
 - Leave the label off for mechanical changes that do not alter project intent.
 
-Delete the three sections below when the PR does not require a narrative entry.
+Delete the narrative sections below when the PR does not require a narrative entry.
+
+## Narrative Kind
+
+<!-- Optional. One of: product, architecture, governance, operational, correction, experiment.
+Leave empty to use the repository's configured default. -->
 
 ## Narrative Context
 
@@ -238,6 +250,42 @@ export function pullRequestSection(body, heading) {
   // otherwise an empty section swallows the following heading and its text as its own content.
   const pattern = `(?:^|\\n)##[ \\t]+${escapeRegExp(heading)}[ \\t]*(?=\\r?\\n|$)([\\s\\S]*?)(?=\\r?\\n##[ \\t]|$)`;
   return body.match(new RegExp(pattern, "i"))?.[1]?.trim();
+}
+
+export const KIND_HEADING = "Narrative Kind";
+
+const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])\s+`;
+const CHECKBOX_RE = new RegExp(`^(?:${LIST_MARKER})?\\[([ xX])\\]\\s*(.*)$`);
+const LIST_MARKER_RE = new RegExp(`^${LIST_MARKER}`);
+
+/**
+ * Read the optional `## Narrative Kind` section. Formatting is forgiven, vocabulary is not: case,
+ * HTML comments, Markdown emphasis or code, a list marker and any explanation after the first word
+ * are ignored, and in a checklist only the ticked box counts — but that first word must be one of
+ * the canonical kinds. Nothing is inferred from any other part of the body.
+ *
+ * Returns `{ kind }` for a recognised value, `{}` when no value is supplied (absent, empty, or a
+ * checklist with nothing ticked), and `{ error }` otherwise. Errors never quote the body: it is
+ * untrusted prose.
+ */
+export function narrativeKind(body) {
+  const section = pullRequestSection(String(body ?? ""), KIND_HEADING);
+  if (section === undefined) return {};
+  const lines = section.replace(/<!--[\s\S]*?(?:-->|$)/g, "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const boxes = lines.map((line) => line.match(CHECKBOX_RE));
+  let values = lines.slice(0, 1);
+  if (boxes.some(Boolean)) {
+    values = boxes.filter((box) => box && box[1] !== " ").map((box) => box[2]);
+    if (values.length > 1) {
+      return { error: `'## ${KIND_HEADING}' has more than one ticked box; tick one, or none to use the configured default.` };
+    }
+  }
+  if (!values.length) return {};
+  const word = values[0].replace(LIST_MARKER_RE, "").replace(/[`*_~]/g, "").trim().toLowerCase().match(/^[a-z]+/)?.[0];
+  if (!ALLOWED_KINDS.has(word)) {
+    return { error: `'## ${KIND_HEADING}' must start with one of: ${KIND_LIST}. Leave it empty to use the configured default.` };
+  }
+  return { kind: word };
 }
 
 /** The required narrative headings that are absent or empty in a pull-request body. */
@@ -473,13 +521,16 @@ This repository records its decision history with Project Narrative
 - A decision-bearing pull request needs **both** the \`${REQUIRED_LABEL}\` label, applied before
   merge, **and** three non-empty body sections spelled exactly:
 ${headings}
+- \`## ${KIND_HEADING}\` is optional. If given, start it with one of
+  ${NARRATIVE_KINDS.map((kind) => `\`${kind}\``).join(", ")}.
+  Without one the proposal uses \`${config.defaultKind}\`; a reviewer can change it on the proposal.
 - The maintenance workflow fires on the merge event only. A missing label makes it exit silently;
   missing sections with the label present make it fail visibly. Neither is repairable after merge:
   labelling a merged pull request does nothing, and a missed entry has to be written by hand as a
   fragment.
 - Supplying a pull-request body replaces the repository template wholesale. If you pass a body,
   carry the three sections in it yourself.
-- A mechanical pull request carries no label; delete the three sections from its body.
+- A mechanical pull request carries no label; delete the narrative sections from its body.
 - A narrative-only pull request (a generated proposal or a repair) never carries the label, or it
   would recursively generate an entry about maintaining the narrative.
 - Never rewrite an accepted entry to read as though a later framing had been there all along. A

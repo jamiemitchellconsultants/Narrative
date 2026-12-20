@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { createFragment, loadConfig, compile, summariseDecision, slugify, pullRequestSection } from "../bin/narrative.mjs";
+import { createFragment, loadConfig, compile, summariseDecision, slugify, pullRequestSection, narrativeKind } from "../bin/narrative.mjs";
 
 const token = process.env.INPUT_GITHUB_TOKEN;
 const configPath = process.env.INPUT_CONFIG || ".project-narrative.json";
@@ -44,6 +44,18 @@ if (!context || !decision || !consequences) {
 }
 
 const config = loadConfig(configPath);
+// Kind is optional evidence. The sections gate rejects an unrecognised value before merge; here,
+// after merge, the capture must not be lost over a classification, so it falls back to the
+// configured default and says so on the proposal, where a reviewer can correct it.
+const supplied = narrativeKind(body);
+const kind = supplied.kind ?? config.defaultKind;
+let kindNote = `Kind \`${kind}\` was taken from the pull request's Narrative Kind.`;
+if (!supplied.kind) {
+  const reason = supplied.error ? "had an unrecognised Narrative Kind" : "supplied no Narrative Kind";
+  kindNote = `The pull request ${reason}, so this proposal uses the configured default kind \`${kind}\`. ` +
+    "Change `kind:` in the fragment and run `narrative compile` if another kind fits better.";
+  if (supplied.error) console.log(`::warning::${supplied.error} Proposing the configured default kind '${kind}' instead.`);
+}
 const mergedAt = new Date(pr.merged_at).toISOString();
 const date = mergedAt.slice(0, 10);
 const slug = slugify(pr.title) || `pull-request-${pr.number}`;
@@ -53,7 +65,7 @@ createFragment(config, {
   slug,
   title: pr.title,
   summary,
-  kind: "product",
+  kind,
   context,
   decision,
   consequences,
@@ -85,7 +97,7 @@ if (!existing.length) {
       title: `docs: propose narrative for PR #${pr.number}`,
       head: branch,
       base,
-      body: `Generated from the evidence and explicit narrative sections in #${pr.number}. Review the fragment as an interpretation before merging.`,
+      body: `Generated from the evidence and explicit narrative sections in #${pr.number}. Review the fragment as an interpretation before merging.\n\n${kindNote}`,
       draft: true,
     }),
   });
