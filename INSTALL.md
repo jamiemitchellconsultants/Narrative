@@ -17,8 +17,8 @@ From the root of the consumer repository, with Node.js 20 or newer:
 npx --yes --package=github:jamiemitchellconsultants/Narrative narrative install
 ```
 
-`narrative install` is non-destructive — it never overwrites an existing file — and it deterministically
-scaffolds:
+`narrative install` is non-destructive — it never overwrites an existing file, and where it touches
+an existing file it only appends — and it deterministically scaffolds:
 
 - `.project-narrative.json` — configuration (only if missing)
 - `narrative/preamble.md` — hand-authored preamble (only if missing)
@@ -27,15 +27,23 @@ scaffolds:
 - `.github/workflows/validate-narrative.yml` — deterministic PR validation
 - `.github/workflows/refresh-narrative.yml` — recompiles open proposals after their base branch
   moves and after maintenance completes, with manual refresh for existing conflicts in `Narrative.md`
-- `.github/pull_request_template.md` — the three narrative sections the processor consumes
+- the pull-request template's three narrative sections — see below
+- the narrative contract in the repository's agent instruction file — see below
 
-The command prints each path as `created` or `kept`, followed by the manual follow-ups below. Relay
-those follow-ups to the user verbatim — they are the only steps the CLI cannot perform.
+The command prints each path as `created`, `appended` or `kept`, followed by the manual follow-ups
+below. Relay those follow-ups to the user verbatim — they are the only steps the CLI cannot perform.
 
-If the repository already has a `.github/pull_request_template.md`, the command keeps it untouched.
-In that case, surface to the user that the existing template must gain three exact headings —
-`## Narrative Context`, `## Narrative Decision`, `## Narrative Consequences` — or labelled PRs will
-fail visibly. Do not silently overwrite their template.
+### The pull-request template
+
+- No template anywhere: it creates `.github/pull_request_template.md`.
+- One template (in `.github/`, the root or `docs/`) with none of the three headings: it appends
+  the narrative classification and the headings `## Narrative Context`, `## Narrative Decision`,
+  `## Narrative Consequences`, leaving the existing content untouched.
+- One template that already has all three headings: it keeps it.
+- One template with only some of the headings, or several templates (a `PULL_REQUEST_TEMPLATE/`
+  directory or more than one location): it changes nothing and prints a follow-up. Surface it — the
+  user decides which template gains the missing headings, or labelled PRs will fail visibly. Do not
+  edit their templates on a guess.
 
 ## Manual follow-ups you must surface (the CLI cannot do these)
 
@@ -62,30 +70,24 @@ installed this way lost entries on four consecutive pull requests. Its template 
 rule the whole time. The agent never read it, because creating a pull request with a supplied body
 replaces the template wholesale.
 
-Find the repository's canonical agent instruction file — `CLAUDE.md` or `AGENTS.md`, whichever this
-repository already treats as authoritative. Create it if neither exists; **append a section if one
-does, and never overwrite existing instructions.** The same non-destructive rule you follow for an
-existing pull-request template applies here.
+`narrative install` records the contract for you. It writes a marked block —
+`<!-- project-narrative:begin -->` to `<!-- project-narrative:end -->` — to the repository's canonical
+agent instruction file: `AGENTS.md` if it exists, otherwise `CLAUDE.md`, otherwise a new `AGENTS.md`.
+It appends to an existing file and never overwrites it. If this repository treats a different file
+as authoritative, pass it explicitly:
 
-The section must state:
+```bash
+npx --yes --package=github:jamiemitchellconsultants/Narrative narrative install --instructions-file CLAUDE.md
+```
 
-- `Narrative.md` is generated and never hand-edited; edit the fragment and recompile.
-- A decision-bearing pull request needs **both** the `narrative-required` label **and** three body
-  headings, spelled exactly as the template spells them:
-  - `## Narrative Context`
-  - `## Narrative Decision`
-  - `## Narrative Consequences`
-- The maintenance workflow fires on the **merge event only**. A missing label makes it exit
-  silently; missing sections with the label present make it fail visibly. **Neither is repairable
-  after merge** — labelling a merged pull request does nothing, and a missed entry has to be written
-  by hand as a fragment.
-- Supplying a pull-request body replaces the repository template wholesale. If you pass a body,
-  carry the three sections in it yourself.
-- A narrative-only pull request carries no label, or it would recursively generate an entry about
-  maintaining the narrative.
-- An accepted entry is never rewritten to read as though a later, better framing had been there all
-  along. A reversal is a new entry of kind `correction` citing the original by slug — otherwise the
-  record loses the evidence that the framing ever needed correcting.
+The block states that `Narrative.md` is generated and never hand-edited, the label-plus-three-headings
+rule, that the maintenance workflow fires on merge only and that neither omission is repairable after
+merge, that a supplied PR body replaces the template, that narrative-only PRs carry no label, and that
+a reversal is a new `correction` entry rather than a rewrite.
+
+If the output reports the instruction file as `kept`, it already held the markers or mentioned
+`narrative-required` — typically from an earlier install. Read that existing section and tell the user
+about any of the rules above it does not cover; do not rewrite it yourself.
 
 If the repository has no pointer files for the other tier-one agents, offer to add them:
 `.github/copilot-instructions.md`, `GEMINI.md`, `.cursor/rules/` (`alwaysApply: true`),
