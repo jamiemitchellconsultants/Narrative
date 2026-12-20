@@ -227,60 +227,41 @@ What changes, what trade-offs result, and what remains deliberately open?
 
 export const NARRATIVE_HEADINGS = ["Narrative Context", "Narrative Decision", "Narrative Consequences"];
 
+/**
+ * Read a `## ` section from a pull-request body. Maintenance (after merge) and the sections gate
+ * (before merge) both use this, so a body the gate accepts is a body maintenance can capture.
+ */
+export function pullRequestSection(body, heading) {
+  // Horizontal whitespace only, and the heading's own line break is left for the boundary check:
+  // otherwise an empty section swallows the following heading and its text as its own content.
+  const pattern = `(?:^|\\n)##[ \\t]+${escapeRegExp(heading)}[ \\t]*(?=\\r?\\n|$)([\\s\\S]*?)(?=\\r?\\n##[ \\t]|$)`;
+  return body.match(new RegExp(pattern, "i"))?.[1]?.trim();
+}
+
+/** The required narrative headings that are absent or empty in a pull-request body. */
+export function missingNarrativeSections(body) {
+  return NARRATIVE_HEADINGS.filter((heading) => !pullRequestSection(body, heading));
+}
+
+export const WORKFLOW_PATH = ".github/workflows/narrative.yml";
+
+// The three-file layout scaffolded before the single workflow. Still supported; install keeps it
+// rather than adding a second workflow that would process every event twice.
+export const LEGACY_WORKFLOW_PATHS = [
+  ".github/workflows/maintain-narrative.yml",
+  ".github/workflows/validate-narrative.yml",
+  ".github/workflows/refresh-narrative.yml",
+];
+
 export const SCAFFOLD = {
-  ".github/workflows/maintain-narrative.yml": `name: Maintain project narrative
+  [WORKFLOW_PATH]: `name: Project Narrative
 
+# One workflow for the whole processor. Each job runs only for its own event and is granted only
+# the permissions that job needs; the workflow itself grants nothing.
 on:
   pull_request:
-    types: [closed]
-
-permissions:
-  contents: write
-  pull-requests: write
-
-jobs:
-  maintain:
-    if: github.event.pull_request.merged == true
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ${ACTION_REF}
-        with:
-          github-token: \${{ secrets.GITHUB_TOKEN }}
-          required-label: ${REQUIRED_LABEL}
-`,
-  ".github/workflows/validate-narrative.yml": `name: Validate project narrative
-
-on:
-  pull_request:
-    paths:
-      - ".project-narrative.json"
-      - "narrative/**"
-      - "Narrative.md"
-
-permissions:
-  contents: read
-
-jobs:
-  validate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Validate fragments and compiled narrative
-        uses: ${ACTION_REF}
-        with:
-          mode: check
-`,
-  ".github/workflows/refresh-narrative.yml": `name: Refresh narrative proposals
-
-# Proposals are cut from their merge commit and target the branch that commit is on, so when
-# another entry lands there first the compiled narrative collides. This merges each open
-# proposal's own base branch into it and recompiles it. A push refresh can finish before
-# maintenance creates its proposal. Refresh again after maintenance completes, with a manual
-# recovery path for proposals that already missed a push.
-on:
+    # Unfiltered by file: maintenance must run for every merged pull request, whatever it changed.
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled, closed]
   push:
     branches:
       - "**"
@@ -289,30 +270,69 @@ on:
       - ".project-narrative.json"
       - "narrative/**"
       - "Narrative.md"
-  workflow_run:
-    workflows: ["Maintain project narrative"]
-    types: [completed]
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: read
-
-concurrency:
-  group: refresh-narrative
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
-  refresh:
-    if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
-      github.event_name == 'workflow_dispatch'
+  # Before merge: fragments must validate, the compiled output must be fresh, and a labelled pull
+  # request must carry the three sections maintenance reads after merge, which cannot be added later.
+  validate:
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate fragments and compiled narrative
+        uses: ${ACTION_REF}
+        with:
+          mode: check
+      - name: Require narrative sections on a labelled pull request
+        if: \${{ !cancelled() }}
+        uses: ${ACTION_REF}
+        with:
+          mode: sections
+          required-label: ${REQUIRED_LABEL}
+
+  # After merge: propose an entry for a labelled pull request on a separate draft pull request.
+  maintain:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
-          # Always execute the trusted default-branch workflow, not a proposal's checkout.
+          fetch-depth: 0
+      - uses: ${ACTION_REF}
+        with:
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          required-label: ${REQUIRED_LABEL}
+
+  # Keep open proposals mergeable: merge each proposal's own base branch into it and recompile.
+  # Runs after a narrative push, a manual run, or a successful maintenance run, so a proposal
+  # created from an older merge commit is repaired without waiting for the next push.
+  refresh:
+    needs: maintain
+    if: >-
+      !cancelled() && (
+        github.event_name == 'push' ||
+        github.event_name == 'workflow_dispatch' ||
+        needs.maintain.result == 'success'
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    concurrency:
+      group: narrative-refresh
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Always execute the trusted default-branch files, not a proposal's checkout.
           ref: \${{ github.event.repository.default_branch }}
           fetch-depth: 0
       - uses: ${ACTION_REF}
@@ -481,8 +501,19 @@ export function install(configPath = ".project-narrative.json", { instructionsFi
   const config = loadConfig(configPath);
   const result = { created: [], skipped: [], appended: [] };
   const record = ({ status, path, paths }) => result[status].push(...(paths ?? [path]));
+  const legacy = LEGACY_WORKFLOW_PATHS.filter((path) => existsSync(path));
+  const layoutFollowUps = [];
+  if (legacy.length && existsSync(WORKFLOW_PATH)) {
+    layoutFollowUps.push(`Both ${WORKFLOW_PATH} and the three-workflow layout (${legacy.join(", ")}) are present, ` +
+      "so every event is processed twice; delete one layout.");
+  } else if (legacy.length) {
+    layoutFollowUps.push(`Kept the three-workflow layout (${legacy.join(", ")}); it keeps working. To move to the ` +
+      `single ${WORKFLOW_PATH}, follow 'Migrating from the three-workflow layout' in the README.`);
+  }
+  result.skipped.push(...legacy);
   for (const [path, contents] of Object.entries(SCAFFOLD)) {
     if (path === STANDARD_TEMPLATE) continue; // handled by ensureTemplateSections
+    if (path === WORKFLOW_PATH && legacy.length && !existsSync(path)) continue;
     if (existsSync(path)) {
       result.skipped.push(path);
       continue;
@@ -501,6 +532,7 @@ export function install(configPath = ".project-narrative.json", { instructionsFi
     "Commit and merge these files to the default branch before the first decision capture; " +
       "workflows only run from files already on the default branch.",
   ];
+  followUps.push(...layoutFollowUps);
   if (template.followUp) followUps.push(template.followUp);
   return { ...result, followUps };
 }

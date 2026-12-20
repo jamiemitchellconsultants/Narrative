@@ -332,20 +332,95 @@ test("the install command reports appended files and honours --instructions-file
   });
 });
 
-test("scaffolded workflows reference the action and the required label", () => {
-  const maintain = SCAFFOLD[".github/workflows/maintain-narrative.yml"];
-  assert.match(maintain, /uses: jamiemitchellconsultants\/Narrative@/);
+const WORKFLOW = ".github/workflows/narrative.yml";
+const LEGACY = [
+  ".github/workflows/maintain-narrative.yml",
+  ".github/workflows/validate-narrative.yml",
+  ".github/workflows/refresh-narrative.yml",
+];
+
+/** Split the scaffolded workflow into its top-level trigger block and per-job blocks by indentation. */
+function workflowParts(text) {
+  const [head, jobsText] = text.split(/^jobs:\n/m);
+  const jobs = {};
+  for (const block of jobsText.split(/^(?=  [a-z][a-z-]*:\n)/m)) {
+    const name = /^  ([a-z][a-z-]*):\n/.exec(block)?.[1];
+    if (name) jobs[name] = block;
+  }
+  return { head, jobs };
+}
+
+test("install scaffolds one consumer workflow in place of the three-file layout", () => {
+  assert.ok(WORKFLOW in SCAFFOLD);
+  for (const path of LEGACY) assert.ok(!(path in SCAFFOLD), `${path} must no longer be scaffolded`);
+});
+
+test("the consumer workflow routes each event to one job holding only that job's permissions", () => {
+  const { head, jobs } = workflowParts(SCAFFOLD[WORKFLOW]);
+  assert.match(head, /^permissions: \{\}$/m, "the workflow must grant nothing by default");
+  assert.deepEqual(Object.keys(jobs).sort(), ["maintain", "refresh", "validate"]);
+
+  // A paths filter on pull_request would stop maintenance for merges that touch no narrative file.
+  const pullRequest = /^  pull_request:\n((?:    .*\n)+)/m.exec(head)?.[1] ?? "";
+  assert.match(pullRequest, /types: \[opened, edited, reopened, synchronize, labeled, unlabeled, closed\]/);
+  assert.doesNotMatch(pullRequest, /paths/);
+  assert.match(head, /^  push:\n    branches:\n      - "\*\*"\n      - "!automation\/narrative-pr-\*"\n    paths:/m);
+  assert.match(head, /^  workflow_dispatch:$/m);
+  assert.doesNotMatch(head, /workflow_run/);
+
+  const { validate, maintain, refresh } = jobs;
+  assert.match(validate, /github\.event_name == 'pull_request' && github\.event\.action != 'closed'/);
+  assert.match(validate, /permissions:\n      contents: read\n    steps:/);
+  assert.match(validate, /mode: check/);
+  assert.match(validate, /if: \$\{\{ !cancelled\(\) \}\}\n.*\n        with:\n          mode: sections\n          required-label: narrative-required/);
+  assert.doesNotMatch(validate, /github-token/);
+
+  assert.match(maintain, /github\.event\.action == 'closed' && github\.event\.pull_request\.merged == true/);
+  assert.match(maintain, /permissions:\n      contents: write\n      pull-requests: write\n    steps:/);
+  assert.match(maintain, /fetch-depth: 0/);
   assert.match(maintain, /required-label: narrative-required/);
-  assert.match(SCAFFOLD[".github/workflows/validate-narrative.yml"], /mode: check/);
-  const refresh = SCAFFOLD[".github/workflows/refresh-narrative.yml"];
-  assert.match(refresh, /uses: jamiemitchellconsultants\/Narrative@/);
+  assert.match(maintain, /github-token: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+  assert.doesNotMatch(maintain, /mode:/);
+
+  // Refresh after a push, a manual run, or a successful maintenance run in the same workflow run.
+  assert.match(refresh, /needs: maintain/);
+  assert.match(refresh, /!cancelled\(\) && \(\n\s+github\.event_name == 'push' \|\|\n\s+github\.event_name == 'workflow_dispatch' \|\|\n\s+needs\.maintain\.result == 'success'\n\s+\)/);
+  assert.match(refresh, /permissions:\n      contents: write\n      pull-requests: read\n/);
+  assert.match(refresh, /concurrency:\n      group: narrative-refresh\n      cancel-in-progress: false/);
+  assert.match(refresh, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.match(refresh, /mode: refresh/);
-  assert.match(refresh, /github-token: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
-  assert.match(refresh, /fetch-depth: 0/);
-  // Proposals target their source PR's base, so pushes to any branch refresh; proposal branches never do.
-  assert.match(refresh, /branches:\n\s+- "\*\*"\n\s+- "!automation\/narrative-pr-\*"/);
-  assert.match(refresh, /github\.event_name == 'push' \|\|/);
-  assert.doesNotMatch(refresh, /github\.ref_name == github\.event\.repository\.default_branch/);
+
+  for (const job of Object.values(jobs)) assert.match(job, /uses: jamiemitchellconsultants\/Narrative@/);
+});
+
+test("the published workflow example and README match what install scaffolds", () => {
+  assert.equal(readFileSync(resolve(repoRoot, "examples/narrative.yml"), "utf8"), SCAFFOLD[WORKFLOW]);
+  assert.ok(readFileSync(resolve(repoRoot, "README.md"), "utf8").includes(`\`\`\`yaml\n${SCAFFOLD[WORKFLOW]}\`\`\``));
+});
+
+test("install keeps an existing three-workflow layout instead of adding a duplicate workflow", () => {
+  inTempRepo(() => {
+    mkdirSync(".github/workflows", { recursive: true });
+    writeFileSync(LEGACY[0], "name: legacy\n");
+    const result = install();
+    assert.ok(!existsSync(WORKFLOW), "a second workflow would process every event twice");
+    assert.ok(result.skipped.includes(LEGACY[0]));
+    assert.ok(!result.created.includes(WORKFLOW));
+    assert.equal(readFileSync(LEGACY[0], "utf8"), "name: legacy\n");
+    assert.ok(result.followUps.some((step) => /three-workflow layout/.test(step) && /migrat/i.test(step)));
+  });
+});
+
+test("install warns when both workflow layouts are present", () => {
+  inTempRepo(() => {
+    mkdirSync(".github/workflows", { recursive: true });
+    writeFileSync(WORKFLOW, "name: single\n");
+    writeFileSync(LEGACY[2], "name: legacy refresh\n");
+    const result = install();
+    assert.ok(result.skipped.includes(WORKFLOW));
+    assert.ok(result.skipped.includes(LEGACY[2]));
+    assert.ok(result.followUps.some((step) => /twice/.test(step) && step.includes(LEGACY[2])));
+  });
 });
 
 test("runs the CLI through an npm-style executable symlink", () => {

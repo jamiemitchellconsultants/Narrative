@@ -37,7 +37,7 @@ npx --yes --package=github:jamiemitchellconsultants/Narrative narrative install
 ```
 
 `narrative install` is non-destructive and scaffolds the configuration, preamble, compiled
-`Narrative.md` and the three workflows in one step. It also makes your PR template carry the three
+`Narrative.md` and the workflow in one step. It also makes your PR template carry the three
 narrative sections and records the narrative rules in your agent instruction file (`AGENTS.md`, else
 `CLAUDE.md`, else a new `AGENTS.md`; choose another with `--instructions-file`), appending to existing
 files and never overwriting them. It then prints the three manual follow-ups it cannot perform for
@@ -126,7 +126,7 @@ Create `.project-narrative.json` at the repository root:
 ```
 
 Change `title` to your project name. Keep the standard paths initially; custom paths work, but the
-workflow path filters in later steps must be changed to match them.
+push path filters in the workflow (step 7) must be changed to match them.
 
 ### 5. Add the hand-authored preamble
 
@@ -167,88 +167,20 @@ and invoke its `bin/narrative.mjs` with Node:
 node /path/to/Narrative/bin/narrative.mjs init
 ```
 
-### 7. Add the maintenance workflow
+### 7. Add the workflow
 
-Create `.github/workflows/maintain-narrative.yml`:
+Create `.github/workflows/narrative.yml`. This is exactly what `narrative install` writes, and it is
+also published as [`examples/narrative.yml`](examples/narrative.yml):
 
 ```yaml
-name: Maintain project narrative
+name: Project Narrative
 
+# One workflow for the whole processor. Each job runs only for its own event and is granted only
+# the permissions that job needs; the workflow itself grants nothing.
 on:
   pull_request:
-    types: [closed]
-
-permissions:
-  contents: write
-  pull-requests: write
-
-jobs:
-  maintain:
-    if: github.event.pull_request.merged == true
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: jamiemitchellconsultants/Narrative@main
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          required-label: narrative-required
-```
-
-The job runs for every closed PR but exits without changing anything when the PR was not merged or
-does not carry the required label.
-
-### 8. Add deterministic validation
-
-Create `.github/workflows/validate-narrative.yml`:
-
-```yaml
-name: Validate project narrative
-
-on:
-  pull_request:
-    paths:
-      - ".project-narrative.json"
-      - "narrative/**"
-      - "Narrative.md"
-
-permissions:
-  contents: read
-
-jobs:
-  validate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Validate fragments and compiled narrative
-        uses: jamiemitchellconsultants/Narrative@main
-        with:
-          mode: check
-```
-
-This check rejects invalid fragments and a compiled document that no longer matches its source
-fragments.
-
-### 8a. Keep open proposals mergeable
-
-Each proposal is cut from its own merge commit and carries a freshly compiled `Narrative.md`. When
-two proposals are open against the same branch, whichever merges second conflicts on `Narrative.md`
-— never on its fragment, because fragment filenames are unique. The compiled file is a projection,
-so the correct resolution is always to merge the proposal's base branch and recompile, never to
-hand-merge.
-
-Create `.github/workflows/refresh-narrative.yml` to do that automatically:
-
-```yaml
-name: Refresh narrative proposals
-
-# Proposals are cut from their merge commit and target the branch that commit is on, so when
-# another entry lands there first the compiled narrative collides. This merges each open
-# proposal's own base branch into it and recompiles it. A push refresh can finish before
-# maintenance creates its proposal. Refresh again after maintenance completes, with a manual
-# recovery path for proposals that already missed a push.
-on:
+    # Unfiltered by file: maintenance must run for every merged pull request, whatever it changed.
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled, closed]
   push:
     branches:
       - "**"
@@ -257,30 +189,69 @@ on:
       - ".project-narrative.json"
       - "narrative/**"
       - "Narrative.md"
-  workflow_run:
-    workflows: ["Maintain project narrative"]
-    types: [completed]
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: read
-
-concurrency:
-  group: refresh-narrative
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
-  refresh:
-    if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
-      github.event_name == 'workflow_dispatch'
+  # Before merge: fragments must validate, the compiled output must be fresh, and a labelled pull
+  # request must carry the three sections maintenance reads after merge, which cannot be added later.
+  validate:
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate fragments and compiled narrative
+        uses: jamiemitchellconsultants/Narrative@main
+        with:
+          mode: check
+      - name: Require narrative sections on a labelled pull request
+        if: ${{ !cancelled() }}
+        uses: jamiemitchellconsultants/Narrative@main
+        with:
+          mode: sections
+          required-label: narrative-required
+
+  # After merge: propose an entry for a labelled pull request on a separate draft pull request.
+  maintain:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
-          # Always execute the trusted default-branch workflow, not a proposal's checkout.
+          fetch-depth: 0
+      - uses: jamiemitchellconsultants/Narrative@main
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          required-label: narrative-required
+
+  # Keep open proposals mergeable: merge each proposal's own base branch into it and recompile.
+  # Runs after a narrative push, a manual run, or a successful maintenance run, so a proposal
+  # created from an older merge commit is repaired without waiting for the next push.
+  refresh:
+    needs: maintain
+    if: >-
+      !cancelled() && (
+        github.event_name == 'push' ||
+        github.event_name == 'workflow_dispatch' ||
+        needs.maintain.result == 'success'
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    concurrency:
+      group: narrative-refresh
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Always execute the trusted default-branch files, not a proposal's checkout.
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
       - uses: jamiemitchellconsultants/Narrative@main
@@ -289,12 +260,36 @@ jobs:
           mode: refresh
 ```
 
-After a narrative push, successful completion of `Maintain project narrative`, or a manual run,
-`refresh` lists open pull requests
-whose head is this repository's own `automation/narrative-pr-<number>` branch and merges each one's
-own base branch into it. A push refreshes only the proposals targeting the pushed branch; maintenance
-completion and manual runs refresh every proposal. Pushes to proposal branches are ignored. For each
-proposal:
+One file runs the whole processor. The workflow grants no permissions itself; each job runs only for
+its own event and holds only what it needs.
+
+**`validate`** runs on every pull-request event except closing. `mode: check` rejects invalid
+fragments and a compiled document that no longer matches its fragments. `mode: sections` fails a
+pull request that carries `narrative-required` but lacks a non-empty `## Narrative Context`,
+`## Narrative Decision` or `## Narrative Consequences` section. It reads the sections with the same
+parser maintenance uses after merge, so a missing section is caught while it can still be added —
+maintenance reads the body only on the merge event, and labelling or editing a merged pull request
+does nothing. The sections step uses no token and no network, and it runs even when the check step
+fails, so both problems are reported together.
+
+**`maintain`** runs when a pull request merges. It exits without changing anything when the pull
+request does not carry the required label; otherwise it writes the fragment, recompiles, pushes
+`automation/narrative-pr-<number>` and opens the draft proposal.
+
+**`refresh`** keeps open proposals mergeable. Each proposal is cut from its own merge commit and
+carries a freshly compiled `Narrative.md`. When two proposals are open against the same branch,
+whichever merges second conflicts on `Narrative.md` — never on its fragment, because fragment
+filenames are unique. The compiled file is a projection, so the correct resolution is always to
+merge the proposal's base branch and recompile, never to hand-merge.
+
+`refresh` runs after a narrative push, after a successful `maintain` job in the same run, and on a
+manual **Run workflow**. It lists open pull requests whose head is this repository's own
+`automation/narrative-pr-<number>` branch and merges each one's own base branch into it. A push
+refreshes only the proposals targeting the pushed branch; maintenance and manual runs refresh every
+proposal. Pushes to proposal branches are ignored. The job always checks out the default branch, so
+it runs trusted files rather than a proposal's. A push to a non-default branch runs that branch's
+copy of the workflow, so a branch cut before installation needs the workflow merged into it before
+its pushes refresh anything. For each proposal:
 
 | Situation | Result |
 |---|---|
@@ -309,8 +304,34 @@ Every pushed commit has passed `narrative check` before it is pushed. Because pu
 refreshed commit; the check inside `refresh` stands in for it. A push rejected because the branch
 moved during the run is reported as a warning and retried on the next push to its base branch.
 
-**Existing installations:** update the refresh workflow to the example above; `narrative install`
-never overwrites an existing file. The completion trigger closes a race where a push refresh sees
+Running `refresh` after `maintain` in the same run closes a race where a push refresh sees no
+proposals while maintenance is still creating one from an older merge commit.
+
+### 7a. Migrating from the three-workflow layout
+
+Earlier versions scaffolded three workflows: `maintain-narrative.yml`, `validate-narrative.yml` and
+`refresh-narrative.yml`. That layout keeps working, and every action input it uses is unchanged.
+`narrative install` detects it and does not add `narrative.yml` next to it, because both layouts
+together would process every event twice.
+
+To migrate, add `narrative.yml` above and delete the three older files in the same pull request.
+What changes:
+
+- Validation now runs on every pull request, not only those touching narrative files. A
+  pull-request path filter cannot be used, because it would also stop maintenance for merges that
+  touch no narrative file.
+- The pre-merge sections check becomes part of `validate`. The three-file `validate-narrative.yml`
+  that `install` scaffolded did not include one.
+- Refresh after maintenance runs as a job in the same run instead of through `workflow_run`, so it no
+  longer depends on the maintenance workflow's name.
+- Required status checks named after the old jobs must be renamed in branch protection or rulesets.
+  The new check names are `validate`, `maintain` and `refresh` under the `Project Narrative` workflow.
+
+If you stay on the three-file layout:
+
+**Refresh race fix:** update the refresh workflow to trigger on `workflow_run` completion of your
+maintenance workflow, as `refresh-narrative.yml` in this repository does; `narrative install` never
+overwrites an existing file. The completion trigger closes a race where a push refresh sees
 no proposals while maintenance is still creating one from an older merge commit. Keep the workflow
 name in `workflow_run.workflows` aligned with your maintenance workflow name. The refresh checks out
 only the default branch and reads no artifacts or code from the completed run. Existing push-only
@@ -320,15 +341,12 @@ workflows remain compatible, but do not receive the race fix until updated.
 the default branch, even when the labelled PR merged elsewhere, so the proposal's diff carried that
 branch's unrelated history. The proposal now targets the branch the PR merged into, and its entry
 reaches the default branch when that branch does. Nothing changes for PRs that merge to the default
-branch. To keep proposals on other branches refreshed by push, update the refresh workflow to the
-example above: it now triggers on pushes to any branch except `automation/narrative-pr-*`, and the
-older default-branch-only condition never refreshes a proposal on another branch (maintenance
-completion and manual runs still do, once the action is updated). A push to a non-default branch
-runs that branch's copy of the workflow, so a branch cut before installation needs the workflows
-merged into it before its pushes refresh anything; the checkout still runs the default branch's
-files.
+branch. To keep proposals on other branches refreshed by push, update the refresh workflow as in
+this repository's `refresh-narrative.yml`: it triggers on pushes to any branch except
+`automation/narrative-pr-*`, and the older default-branch-only condition never refreshes a proposal
+on another branch (maintenance completion and manual runs still do, once the action is updated).
 
-### 9. Add the PR-authoring template
+### 8. Add the PR-authoring template
 
 Create or extend `.github/pull_request_template.md`:
 
@@ -366,7 +384,7 @@ classification and three sections to a single existing template that lacks all o
 template with only some of the headings, or a set of several templates, unchanged and tells you which
 headings to add where.
 
-### 9a. Tell your coding agents the rules
+### 8a. Tell your coding agents the rules
 
 A template is not enough on its own: an agent that opens a pull request with its own body replaces
 the template wholesale and never sees it. `narrative install` therefore appends a block between
@@ -376,7 +394,7 @@ instruction file — `AGENTS.md`, else `CLAUDE.md`, else a new `AGENTS.md`, or t
 only and cannot be repaired afterwards, and that `Narrative.md` is never hand-edited. It is skipped
 when either file already holds the markers or mentions `narrative-required`.
 
-### 10. Optionally protect the accepted record
+### 9. Optionally protect the accepted record
 
 Add these paths to `.github/CODEOWNERS` if narrative changes require specific human approval:
 
@@ -389,7 +407,7 @@ Add these paths to `.github/CODEOWNERS` if narrative changes require specific hu
 Combine this with branch protection or repository rulesets if explicit review is mandatory. The
 processor always opens its proposal as a draft; repository governance decides who may accept it.
 
-### 11. Commit and merge the installation
+### 10. Commit and merge the installation
 
 Your installation PR should contain at least:
 
@@ -397,9 +415,7 @@ Your installation PR should contain at least:
 .github/
 ├── pull_request_template.md
 └── workflows/
-    ├── maintain-narrative.yml
-    ├── refresh-narrative.yml
-    └── validate-narrative.yml
+    └── narrative.yml
 .project-narrative.json
 AGENTS.md            (or CLAUDE.md — the narrative rules block)
 Narrative.md
@@ -434,7 +450,8 @@ the narrative record.
 
 ### 5. Observe the maintenance run
 
-Open **Actions → Maintain project narrative**. A successful run should:
+Open **Actions → Project Narrative** and select the run for the merged pull request. A successful
+`maintain` job should:
 
 - create `narrative/entries/<YYYYMMDD>-<title-slug>.md`;
 - regenerate `Narrative.md`;
@@ -526,7 +543,7 @@ The CLI requires Node.js 20 or newer and has no runtime dependencies:
 # Create missing standard files and compile the initial document
 node bin/narrative.mjs init
 
-# Scaffold everything init does, plus the workflows, PR template sections and agent rules
+# Scaffold everything init does, plus the workflow, PR template sections and agent rules
 # (creates or appends only; never overwrites)
 node bin/narrative.mjs install
 
@@ -578,7 +595,10 @@ The job deliberately exits successfully for non-qualifying PRs.
 ### A labelled PR makes the workflow fail before pushing
 
 Confirm its body contains non-empty `## Narrative Context`, `## Narrative Decision`, and
-`## Narrative Consequences` sections. Heading names and levels must be exact.
+`## Narrative Consequences` sections. Heading names and levels must be exact. The `validate` job's
+sections step reports the same problem before merge; if it did not run, check that your workflow
+includes it (the three-file layout's `validate-narrative.yml` scaffolded by earlier versions did
+not).
 
 ### Validation reports that `Narrative.md` is stale
 
@@ -604,7 +624,7 @@ branch in a custom runner, remove or rename that local branch before retrying.
 ### A narrative proposal PR has a merge conflict on `Narrative.md`
 
 Another entry merged first. The refresh workflow repairs this after the next narrative push or
-successful maintenance completion. Use its **Run workflow** button to repair an existing proposal
+successful maintenance. Use the workflow's **Run workflow** button to repair an existing proposal
 without waiting for another merge. To resolve it by hand, merge the proposal's base
 branch into the proposal branch, take either side of `Narrative.md`, run `narrative compile` and
 `narrative check`, and commit. Never reconcile the conflict markers.
@@ -623,7 +643,9 @@ branch protection appropriate to your repository.
 
 - The maintenance job needs `contents: write` to push its automation branch and
   `pull-requests: write` to open the proposal.
-- The validation job needs only `contents: read`.
+- The workflow grants no permissions at the top level; each job declares its own.
+- The validation job needs only `contents: read`. Its sections step needs no token and makes no
+  network request: it reads the pull-request body from the event payload as data.
 - The refresh job needs `contents: write` to push merge commits to proposal branches and
   `pull-requests: read` to list open proposals. It never force-pushes and touches only this
   repository's own `automation/narrative-pr-<number>` branches.

@@ -61,7 +61,7 @@ Operations stay pay-per-use.
 
 // Runs the real maintenance action against a checkout of the merged base branch. Only the remote
 // API is replaced; it records every request so the proposal's target branch can be asserted.
-function maintain(work, { base, existing = [] }) {
+function maintain(work, { base, existing = [], prBody = body }) {
   const scratch = mkdtempSync(join(tmpdir(), "narrative-maintain-event-"));
   const event = join(scratch, "event.json");
   const api = join(scratch, "api.mjs");
@@ -70,7 +70,7 @@ function maintain(work, { base, existing = [] }) {
   writeFileSync(event, JSON.stringify({
     repository: { default_branch: "main" },
     pull_request: {
-      number: 7, title: "Choose a managed queue", body, merged: true,
+      number: 7, title: "Choose a managed queue", body: prBody, merged: true,
       merged_at: "2026-12-01T10:00:00Z", merge_commit_sha: git(work, "rev-parse", "HEAD"),
       html_url: "https://github.com/owner/app/pull/7",
       labels: [{ name: "narrative-required" }], base: { ref: base },
@@ -127,4 +127,22 @@ test("a rerun with an open proposal force-updates the branch without opening ano
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(requests.filter((request) => request.method === "POST").length, 0);
+});
+
+// An empty section directly followed by the next heading used to be read as containing that
+// heading and its text, so maintenance captured a malformed entry instead of failing visibly.
+test("a merged labelled PR with an empty section fails visibly and proposes nothing", () => {
+  const { work } = scenario();
+  git(work, "switch", "-q", "main");
+  for (const prBody of [
+    body.replace("A decision was needed.\n", ""),
+    body.replace("\nA decision was needed.\n", ""),
+  ]) {
+    const { result, requests } = maintain(work, { base: "main", prBody });
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /::error::.*Narrative Context/);
+    assert.deepEqual(requests, []);
+    assert.equal(git(work, "status", "--porcelain"), "");
+    assert.equal(spawnSync("git", ["rev-parse", "--verify", "-q", "automation/narrative-pr-7"], { cwd: work }).status, 1);
+  }
 });

@@ -25,14 +25,17 @@ if (!token || !eventPath || !repository) fail("github-token, GITHUB_EVENT_PATH a
 const event = JSON.parse(readFileSync(eventPath, "utf8"));
 const eventName = process.env.GITHUB_EVENT_NAME || "push";
 // Each proposal targets the branch its source PR merged into, so a push refreshes only the
-// proposals based on the pushed branch; the other triggers refresh every proposal against its own
-// base. A push to a proposal branch itself is never a refresh signal.
+// proposals based on the pushed branch; the other triggers (completed maintenance, as a workflow_run
+// or a merged pull_request, and a manual run) refresh every proposal against its own base. A push
+// to a proposal branch itself is never a refresh signal.
 const pushed = eventName === "push" && event.ref?.startsWith("refs/heads/") ? event.ref.slice("refs/heads/".length) : undefined;
 const eligible = (pushed && !PROPOSAL_BRANCH_RE.test(pushed))
   || (eventName === "workflow_run" && event.action === "completed" && event.workflow_run?.conclusion === "success")
-  || eventName === "workflow_dispatch";
+  || eventName === "workflow_dispatch"
+  // The single consumer workflow refreshes in a job after maintenance, under the merged PR's event.
+  || (eventName === "pull_request" && event.action === "closed" && event.pull_request?.merged === true);
 if (!eligible) {
-  console.log("Not a branch push, successful workflow completion or manual refresh; no narrative proposals to refresh.");
+  console.log("Not a branch push, completed maintenance or manual refresh; no narrative proposals to refresh.");
   process.exit(0);
 }
 

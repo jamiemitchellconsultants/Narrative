@@ -1,0 +1,85 @@
+name: Project Narrative
+
+# One workflow for the whole processor. Each job runs only for its own event and is granted only
+# the permissions that job needs; the workflow itself grants nothing.
+on:
+  pull_request:
+    # Unfiltered by file: maintenance must run for every merged pull request, whatever it changed.
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled, closed]
+  push:
+    branches:
+      - "**"
+      - "!automation/narrative-pr-*"
+    paths:
+      - ".project-narrative.json"
+      - "narrative/**"
+      - "Narrative.md"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  # Before merge: fragments must validate, the compiled output must be fresh, and a labelled pull
+  # request must carry the three sections maintenance reads after merge, which cannot be added later.
+  validate:
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate fragments and compiled narrative
+        uses: jamiemitchellconsultants/Narrative@main
+        with:
+          mode: check
+      - name: Require narrative sections on a labelled pull request
+        if: ${{ !cancelled() }}
+        uses: jamiemitchellconsultants/Narrative@main
+        with:
+          mode: sections
+          required-label: narrative-required
+
+  # After merge: propose an entry for a labelled pull request on a separate draft pull request.
+  maintain:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jamiemitchellconsultants/Narrative@main
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          required-label: narrative-required
+
+  # Keep open proposals mergeable: merge each proposal's own base branch into it and recompile.
+  # Runs after a narrative push, a manual run, or a successful maintenance run, so a proposal
+  # created from an older merge commit is repaired without waiting for the next push.
+  refresh:
+    needs: maintain
+    if: >-
+      !cancelled() && (
+        github.event_name == 'push' ||
+        github.event_name == 'workflow_dispatch' ||
+        needs.maintain.result == 'success'
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    concurrency:
+      group: narrative-refresh
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Always execute the trusted default-branch files, not a proposal's checkout.
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - uses: jamiemitchellconsultants/Narrative@main
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          mode: refresh

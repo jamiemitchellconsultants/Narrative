@@ -23,10 +23,15 @@ an existing file it only appends — and it deterministically scaffolds:
 - `.project-narrative.json` — configuration (only if missing)
 - `narrative/preamble.md` — hand-authored preamble (only if missing)
 - `Narrative.md` — the compiled projection (do not hand-edit afterwards)
-- `.github/workflows/maintain-narrative.yml` — post-merge capture on labelled, merged PRs
-- `.github/workflows/validate-narrative.yml` — deterministic PR validation
-- `.github/workflows/refresh-narrative.yml` — recompiles open proposals after their base branch
-  moves and after maintenance completes, with manual refresh for existing conflicts in `Narrative.md`
+- `.github/workflows/narrative.yml` — one workflow with three jobs: `validate` (deterministic PR
+  validation, plus the narrative sections on labelled PRs), `maintain` (post-merge capture on
+  labelled, merged PRs) and `refresh` (recompiles open proposals after their base branch moves and
+  after maintenance, with a manual run for existing conflicts in `Narrative.md`)
+
+If the repository already has the older three-workflow layout (`maintain-narrative.yml`,
+`validate-narrative.yml`, `refresh-narrative.yml`), the command keeps it, does not add
+`narrative.yml`, and prints a follow-up. Relay it; do not migrate the workflows unless the user asks,
+and never leave both layouts in place — every event would be processed twice.
 - the pull-request template's three narrative sections — see below
 - the narrative contract in the repository's agent instruction file — see below
 
