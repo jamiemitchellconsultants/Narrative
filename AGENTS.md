@@ -61,6 +61,12 @@ Preserve these behaviors unless a reviewed decision explicitly changes them:
   (`maintain-narrative.yml`, `validate-narrative.yml`, `refresh-narrative.yml`) and never adds the
   single workflow beside it, because both together would process every event twice. The
   three-workflow layout remains supported.
+- The action's `install` mode runs only from a manual `workflow_dispatch` on the default branch. It
+  runs `install` without writing workflow files (`GITHUB_TOKEN` cannot push them), requires
+  `narrative check` to pass, creates the trigger label (an existing label is success), force-updates
+  `automation/narrative-install` and opens a draft pull request against the default branch unless one
+  is open. It never commits to the default branch, changes nothing when there is nothing to propose,
+  and when pull-request creation is refused it fails visibly, naming the repository setting.
 - The action's `sections` mode fails a pull request carrying the required label whose body lacks a
   non-empty Narrative Context, Decision, or Consequences section. It reads the event payload only:
   no token, no network, no checkout. It uses the same section parser as maintenance, so a body the
@@ -99,7 +105,8 @@ commands.
 - Do not log GitHub tokens or put credentials in examples, fixtures, fragments, or generated output.
 - The validation path must remain local, network-free, model-free, and deterministic.
 - The maintenance action may use the GitHub API only for the documented branch and draft-PR flow,
-  and the refresh mode only to list open pull requests.
+  the refresh mode only to list open pull requests, and the install mode only to create the trigger
+  label and to list and open its onboarding draft pull request.
 - Keep action permissions at the least privilege documented for consumer repositories.
 
 When changing a public contract, document migration or compatibility consequences in `README.md`.

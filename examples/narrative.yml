@@ -15,10 +15,33 @@ on:
       - "narrative/**"
       - "Narrative.md"
   workflow_dispatch:
+    inputs:
+      task:
+        description: "install proposes the remaining files on a draft pull request; refresh repairs open proposals"
+        type: choice
+        options: [install, refresh]
+        default: install
 
 permissions: {}
 
 jobs:
+  # Manual, once: scaffold everything except this workflow, create the trigger label, and open a
+  # draft onboarding pull request. Safe to rerun; it changes nothing on an installed repository.
+  install:
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'install'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jamiemitchellconsultants/Narrative@main
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          mode: install
+          required-label: narrative-required
+
   # Before merge: fragments must validate, the compiled output must be fresh, and a labelled pull
   # request must carry the three sections maintenance reads after merge, which cannot be added later.
   validate:
@@ -56,14 +79,14 @@ jobs:
           required-label: narrative-required
 
   # Keep open proposals mergeable: merge each proposal's own base branch into it and recompile.
-  # Runs after a narrative push, a manual run, or a successful maintenance run, so a proposal
+  # Runs after a narrative push, a manual refresh, or a successful maintenance run, so a proposal
   # created from an older merge commit is repaired without waiting for the next push.
   refresh:
     needs: maintain
     if: >-
       !cancelled() && (
         github.event_name == 'push' ||
-        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'refresh') ||
         needs.maintain.result == 'success'
       )
     runs-on: ubuntu-latest
