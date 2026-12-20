@@ -136,6 +136,8 @@ install`: it writes the workflow too, so the whole installation lands in one pul
 
 ## Pinning
 
-The scaffolded workflow references `jamiemitchellconsultants/Narrative@main`, which receives updates
-immediately. For stricter supply-chain control, offer to replace `@main` with a reviewed tag or
-commit SHA in `.github/workflows/narrative.yml` (or in every workflow file of the older three-file layout).
+The scaffolded workflow references `jamiemitchellconsultants/Narrative@v1`, which moves only to
+compatible 1.x releases. For stricter supply-chain control, offer to replace `@v1` with an exact
+release tag such as `@v1.0.0` or a full commit SHA in `.github/workflows/narrative.yml`. If the
+repository has the older three-file layout pinned to `@main`, offer to change those references to
+`@v1`.

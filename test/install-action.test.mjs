@@ -121,6 +121,9 @@ test("opens a draft onboarding pull request with everything except workflows", (
   assert.match(pr.body.body, /`AGENTS\.md`/);
   assert.match(pr.body.body, /`\.github\/pull_request_template\.md`/);
   assert.match(pr.body.body, /narrative check/);
+  // GitHub may hold a bot-authored pull request's checks for approval; it does not skip them.
+  assert.match(pr.body.body, /Approve and run/);
+  assert.doesNotMatch(pr.body.body, /do not start workflows/);
   assert.match(pr.body.body, /Do not add the `narrative-required` label/);
   assert.doesNotMatch(pr.body.body, /Create a repository label/, "the label is created, not a follow-up");
   assert.match(result.stdout, /https:\/\/github\.com\/owner\/app\/pull\/9/);
