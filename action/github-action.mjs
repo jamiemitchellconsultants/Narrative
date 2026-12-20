@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { createFragment, loadConfig, compile, summariseDecision, slugify } from "../bin/narrative.mjs";
+import { createFragment, loadConfig, compile, summariseDecision, slugify, pullRequestSection } from "../bin/narrative.mjs";
 
 const token = process.env.INPUT_GITHUB_TOKEN;
 const configPath = process.env.INPUT_CONFIG || ".project-narrative.json";
@@ -12,11 +12,6 @@ const apiUrl = process.env.GITHUB_API_URL || "https://api.github.com";
 function fail(message) {
   console.error(`::error::${message}`);
   process.exit(1);
-}
-
-function section(body, heading) {
-  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return body.match(new RegExp(`(?:^|\\n)##\\s+${escaped}\\s*\\n([\\s\\S]*?)(?=\\n##\\s+|$)`, "i"))?.[1]?.trim();
 }
 
 async function request(path, options = {}) {
@@ -41,9 +36,9 @@ if (requiredLabel && !pr.labels.some((label) => label.name === requiredLabel)) {
 }
 
 const body = pr.body || "";
-const context = section(body, "Narrative Context");
-const decision = section(body, "Narrative Decision");
-const consequences = section(body, "Narrative Consequences");
+const context = pullRequestSection(body, "Narrative Context");
+const decision = pullRequestSection(body, "Narrative Decision");
+const consequences = pullRequestSection(body, "Narrative Consequences");
 if (!context || !decision || !consequences) {
   fail("A narrative-required PR must contain Narrative Context, Narrative Decision and Narrative Consequences headings");
 }

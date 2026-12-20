@@ -244,6 +244,28 @@ test("a successful maintenance completion repairs a proposal created after the p
   assert.equal(git(work, "rev-parse", `origin/${branch}`), git(work, "rev-parse", "HEAD"));
 });
 
+// In the single consumer workflow, refresh runs as a job after maintenance in the same run, so it
+// receives the merged pull request's own event rather than a workflow_run event.
+test("refresh after maintenance of a merged pull request repairs every open proposal", () => {
+  const { work } = scenario();
+  releaseBranch(work);
+  const onMain = proposal(work, 10, "20260919-plan.md", "plan", "2026-09-19");
+  const onRelease = proposal(work, 11, "20260919-queue.md", "queue", "2026-09-19", "release/2.x");
+  advanceMain(work, () => addEntry(work, "20260919-design.md", "design", "2026-09-19"));
+  advance(work, "release/2.x", () => addEntry(work, "20260919-cache.md", "cache", "2026-09-19"));
+  git(work, "switch", "-q", "main");
+  const result = refreshAction(work, "pull_request", {
+    action: "closed", pull_request: { number: 12, merged: true, base: { ref: "main" } },
+  }, [listed(onMain, "main"), listed(onRelease, "release/2.x")]);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /#10 automation\/narrative-pr-10: merged main and recompiled/);
+  assert.match(result.stdout, /#11 automation\/narrative-pr-11: merged release\/2\.x and recompiled/);
+  git(work, "fetch", "-q", "origin");
+  git(work, "merge-base", "--is-ancestor", "origin/main", `origin/${onMain}`);
+  git(work, "merge-base", "--is-ancestor", "origin/release/2.x", `origin/${onRelease}`);
+});
+
 test("manual refresh repairs an existing conflicted proposal", () => {
   const { work } = scenario();
   const branch = proposal(work, 10, "20260919-plan.md", "plan", "2026-09-19");
@@ -271,6 +293,8 @@ test("unrelated or unsuccessful events leave proposal branches untouched", () =>
     ["workflow_run", { action: "completed", workflow_run: { conclusion: "cancelled" } }],
     ["workflow_run", { action: "requested", workflow_run: { conclusion: "success" } }],
     ["pull_request", { ref: "refs/heads/main" }],
+    ["pull_request", { action: "closed", pull_request: { merged: false } }],
+    ["pull_request", { action: "synchronize", pull_request: { merged: false } }],
   ]) {
     const result = refreshAction(work, name, payload,
       [{ number: 10, head: { ref: branch, repo: { full_name: "owner/app" } }, base: { ref: "main" } }]);

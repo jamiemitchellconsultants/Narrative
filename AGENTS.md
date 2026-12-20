@@ -37,11 +37,12 @@ Preserve these behaviors unless a reviewed decision explicitly changes them:
 
 - `narrative init` creates missing standard files without overwriting existing configuration or
   preamble content.
-- `narrative install` scaffolds a consumer repository — everything `init` does plus the maintenance
-  and validation workflows and the PR template — without overwriting any existing file, and reports
-  the manual follow-ups (workflow PR permission, the trigger label) it cannot perform. Existing
-  content is only ever appended to, never rewritten. `INSTALL.md` is the agent-facing
-  consumer-install recipe and is distinct from this file, which governs developing the processor.
+- `narrative install` scaffolds a consumer repository — everything `init` does plus the single
+  consumer workflow `.github/workflows/narrative.yml` and the PR template — without overwriting any
+  existing file, and reports the manual follow-ups (workflow PR permission, the trigger label) it
+  cannot perform. Existing content is only ever appended to, never rewritten. `INSTALL.md` is the
+  agent-facing consumer-install recipe and is distinct from this file, which governs developing the
+  processor.
 - `install` makes the PR template carry the three narrative headings: it creates the standard
   template when none exists and appends the narrative block to a single existing template that has
   none of them. A template with only some headings, or several templates, is left unchanged and
@@ -55,6 +56,15 @@ Preserve these behaviors unless a reviewed decision explicitly changes them:
   available — a consumer whose agents were never told the rules merges decision-bearing pull
   requests that produce no entry, silently, which is the observed failure mode this step exists to
   prevent.
+- The consumer workflow grants no permissions at the top level; each job (`validate`, `maintain`,
+  `refresh`) declares only its own. `install` keeps an existing three-workflow layout
+  (`maintain-narrative.yml`, `validate-narrative.yml`, `refresh-narrative.yml`) and never adds the
+  single workflow beside it, because both together would process every event twice. The
+  three-workflow layout remains supported.
+- The action's `sections` mode fails a pull request carrying the required label whose body lacks a
+  non-empty Narrative Context, Decision, or Consequences section. It reads the event payload only:
+  no token, no network, no checkout. It uses the same section parser as maintenance, so a body the
+  pre-merge gate accepts is a body maintenance can capture.
 - `narrative validate` validates fragment schema and content.
 - `narrative compile` deterministically regenerates the configured output from fragments.
 - `narrative check` fails when fragments are invalid or the compiled output is stale.

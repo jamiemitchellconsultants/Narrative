@@ -6,7 +6,7 @@ inputs:
     description: Token used to create the narrative proposal branch and pull request, or to list and update open proposals in refresh mode.
     required: false
   mode:
-    description: Use maintain for merged-PR capture, check for deterministic validation, or refresh to recompile open proposals after the default branch moves.
+    description: Use maintain for merged-PR capture, check for deterministic validation, sections to require the narrative sections in a labelled pull request body before merge, or refresh to recompile open proposals after their base branch moves.
     required: false
     default: maintain
   config:
@@ -14,7 +14,7 @@ inputs:
     required: false
     default: .project-narrative.json
   required-label:
-    description: Only maintain PRs carrying this label. Empty means every merged PR.
+    description: Only maintain PRs carrying this label, and in sections mode only require the sections on PRs carrying it. Empty means every PR.
     required: false
     default: narrative-required
 runs:
@@ -26,6 +26,12 @@ runs:
       env:
         INPUT_CONFIG: ${{ inputs.config }}
       run: node "${{ github.action_path }}/bin/narrative.mjs" check --config "$INPUT_CONFIG"
+    - name: Require narrative sections in the pull request body
+      if: inputs.mode == 'sections'
+      shell: bash
+      env:
+        INPUT_REQUIRED_LABEL: ${{ inputs.required-label }}
+      run: node "${{ github.action_path }}/action/github-sections.mjs"
     - name: Maintain project narrative
       if: inputs.mode == 'maintain'
       shell: bash
