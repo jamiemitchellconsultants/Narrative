@@ -37,8 +37,16 @@ the same files.
 1. Copy [`examples/narrative.yml`](examples/narrative.yml) to `.github/workflows/narrative.yml` in
    your repository and commit it to the default branch. This is the only file you add by hand:
    GitHub does not let a workflow's own token create or change workflow files.
-2. In **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to
-   create and approve pull requests**.
+2. In the repository's **Settings**, expand **Actions** in the sidebar and choose **General**.
+   Under **Workflow permissions**, select **Read and write permissions**, tick **Allow GitHub
+   Actions to create and approve pull requests**, and click **Save**.
+
+   <img src="docs/images/actions-settings-menu.png" alt="Repository settings sidebar with Actions expanded and General selected" width="240">
+
+   <img src="docs/images/actions-workflow-permissions.png" alt="Workflow permissions with Read and write permissions selected and Allow GitHub Actions to create and approve pull requests ticked" width="640">
+
+   If the options are greyed out, an organisation or enterprise policy controls them; ask an
+   organisation owner to allow them.
 3. Open **Actions → Project Narrative → Run workflow** on the default branch, with `task` left as
    `install`.
 4. Review and merge the draft pull request **chore: install Project Narrative** that the run opens.
@@ -103,12 +111,18 @@ with a reviewed commit SHA and update that pin deliberately when adopting a new 
 
 ### 2. Allow the workflow to create narrative pull requests
 
-In the consumer repository, open:
+In the consumer repository, open **Settings**, expand **Actions** in the sidebar and choose
+**General**:
 
-**Settings → Actions → General → Workflow permissions**
+<img src="docs/images/actions-settings-menu.png" alt="Repository settings sidebar with Actions expanded and General selected" width="240">
 
-Select **Read and write permissions**, enable **Allow GitHub Actions to create and approve pull
-requests**, and save.
+Scroll to **Workflow permissions**, select **Read and write permissions**, tick **Allow GitHub
+Actions to create and approve pull requests**, and click **Save**:
+
+<img src="docs/images/actions-workflow-permissions.png" alt="Workflow permissions with Read and write permissions selected and Allow GitHub Actions to create and approve pull requests ticked" width="640">
+
+If the options are greyed out, an organisation or enterprise policy controls them; ask an
+organisation owner to allow them.
 
 This repository-level setting is required even though the workflow below declares `contents: write`
 and `pull-requests: write`. If it is disabled, the processor can push its automation branch but the
