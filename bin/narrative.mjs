@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync, realpathSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -202,6 +202,31 @@ export function init(configPath = ".project-narrative.json") {
 export const ACTION_REF = "jamiemitchellconsultants/Narrative@main";
 export const REQUIRED_LABEL = "narrative-required";
 
+// The part of the PR template the processor depends on. A fresh install writes it beneath a generic
+// "Change" section; an existing template that lacks all three headings gets it appended verbatim.
+export const TEMPLATE_NARRATIVE_BLOCK = `## Narrative classification
+
+- Apply \`${REQUIRED_LABEL}\` when this PR makes a meaningful product, architecture, governance,
+  operational, correction, or experimental decision.
+- Leave the label off for mechanical changes that do not alter project intent.
+
+Delete the three sections below when the PR does not require a narrative entry.
+
+## Narrative Context
+
+Why was a decision needed, and what evidence or constraints shaped it?
+
+## Narrative Decision
+
+What was chosen? Include material rejected alternatives where they aid future understanding.
+
+## Narrative Consequences
+
+What changes, what trade-offs result, and what remains deliberately open?
+`;
+
+export const NARRATIVE_HEADINGS = ["Narrative Context", "Narrative Decision", "Narrative Consequences"];
+
 export const SCAFFOLD = {
   ".github/workflows/maintain-narrative.yml": `name: Maintain project narrative
 
@@ -299,47 +324,176 @@ jobs:
 
 Describe the repository change.
 
-## Narrative classification
-
-- Apply \`${REQUIRED_LABEL}\` when this PR makes a meaningful product, architecture, governance,
-  operational, correction, or experimental decision.
-- Leave the label off for mechanical changes that do not alter project intent.
-
-Delete the three sections below when the PR does not require a narrative entry.
-
-## Narrative Context
-
-Why was a decision needed, and what evidence or constraints shaped it?
-
-## Narrative Decision
-
-What was chosen? Include material rejected alternatives where they aid future understanding.
-
-## Narrative Consequences
-
-What changes, what trade-offs result, and what remains deliberately open?
-`,
+${TEMPLATE_NARRATIVE_BLOCK}`,
 };
 
+// GitHub reads a single pull-request template from these directories, matching the name
+// case-insensitively, and a directory of that name holds several templates.
+const TEMPLATE_DIRECTORIES = [".github", ".", "docs"];
+const TEMPLATE_FILE_NAMES = new Set(["pull_request_template.md", "pull_request_template.txt", "pull_request_template"]);
+const TEMPLATE_DIRECTORY_NAME = "pull_request_template";
+const STANDARD_TEMPLATE = ".github/pull_request_template.md";
+
+/** Locate every pull-request template, in a stable order independent of filesystem enumeration. */
+export function findPullRequestTemplates() {
+  const files = [];
+  const directories = [];
+  for (const directory of TEMPLATE_DIRECTORIES) {
+    if (!existsSync(directory) || !statSync(directory).isDirectory()) continue;
+    for (const name of readdirSync(directory)) {
+      const path = directory === "." ? name : `${directory}/${name}`;
+      const stats = statSync(path, { throwIfNoEntry: false });
+      if (!stats) continue;
+      if (stats.isFile() && TEMPLATE_FILE_NAMES.has(name.toLowerCase())) files.push(path);
+      else if (stats.isDirectory() && name.toLowerCase() === TEMPLATE_DIRECTORY_NAME) directories.push(path);
+    }
+  }
+  return { files: files.sort(), directories: directories.sort() };
+}
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Matches an H2 heading the way the maintenance action reads it: case-insensitive, own line. */
+function hasHeading(text, heading) {
+  return new RegExp(`^##\\s+${escapeRegExp(heading)}\\s*$`, "im").test(text);
+}
+
 /**
- * Scaffold a consumer repository: run init, then write the workflows and PR template that init
- * alone does not create. Never overwrites existing files. Returns the created and skipped paths
- * plus the manual follow-ups the CLI cannot perform (repository settings and label creation), so
- * a human or an installing agent receives one deterministic, machine-readable result.
+ * Append `block` to existing text without altering a byte of it: keep the file's line endings and
+ * separate the addition with exactly one blank line, whether or not the file ended with a newline.
  */
-export function install(configPath = ".project-narrative.json") {
+function appendPreserving(existing, block) {
+  const eol = existing.includes("\r\n") ? "\r\n" : "\n";
+  const addition = eol === "\n" ? block : block.replace(/\n/g, "\r\n");
+  if (!existing) return addition;
+  const terminated = existing.endsWith("\n") ? existing : `${existing}${eol}`;
+  return `${terminated}${eol}${addition}`;
+}
+
+/**
+ * Make the repository's pull-request template carry the three narrative headings. Creates the
+ * standard template when none exists, appends the narrative block to a single template that has
+ * none of the headings, and otherwise changes nothing: a partial or multi-template setup reflects
+ * choices the CLI cannot read, so it is reported as a follow-up rather than guessed at.
+ */
+export function ensureTemplateSections() {
+  const { files, directories } = findPullRequestTemplates();
+  if (!files.length && !directories.length) {
+    mkdirSync(dirname(STANDARD_TEMPLATE), { recursive: true });
+    writeFileSync(STANDARD_TEMPLATE, SCAFFOLD[STANDARD_TEMPLATE]);
+    return { status: "created", path: STANDARD_TEMPLATE };
+  }
+  const headings = NARRATIVE_HEADINGS.map((heading) => `'## ${heading}'`).join(", ");
+  if (directories.length || files.length > 1) {
+    return {
+      status: "skipped",
+      paths: [...files, ...directories],
+      followUp: `Found several pull-request templates (${[...files, ...directories].join(", ")}); add ${headings} ` +
+        "to each template used for decision-bearing pull requests.",
+    };
+  }
+  const [path] = files;
+  const existing = readFileSync(path, "utf8");
+  const missing = NARRATIVE_HEADINGS.filter((heading) => !hasHeading(existing, heading));
+  if (!missing.length) return { status: "skipped", path };
+  if (missing.length < NARRATIVE_HEADINGS.length) {
+    return {
+      status: "skipped",
+      path,
+      followUp: `${path} carries only some narrative sections; add ${missing.map((heading) => `'## ${heading}'`).join(", ")} ` +
+        "or labelled pull requests will fail visibly.",
+    };
+  }
+  writeFileSync(path, appendPreserving(existing, TEMPLATE_NARRATIVE_BLOCK));
+  return { status: "appended", path };
+}
+
+export const INSTRUCTIONS_BEGIN = "<!-- project-narrative:begin -->";
+export const INSTRUCTIONS_END = "<!-- project-narrative:end -->";
+
+/** The narrative contract recorded in a consumer's agent instruction file, for a given config. */
+export function agentInstructions(config = DEFAULT_CONFIG) {
+  const fragments = `${config.fragments.replace(/\/+$/, "")}/`;
+  const headings = NARRATIVE_HEADINGS.map((heading) => `  - \`## ${heading}\``).join("\n");
+  return `${INSTRUCTIONS_BEGIN}
+## Project Narrative
+
+This repository records its decision history with Project Narrative
+(https://github.com/jamiemitchellconsultants/Narrative). Follow these rules for every pull request.
+
+- \`${config.output}\` is generated. Never hand-edit it or hand-merge it, including in a merge
+  conflict: edit or add a fragment under \`${fragments}\` and run \`narrative compile\`.
+- Classify every pull request before opening it. A pull request that makes a meaningful product,
+  architecture, governance, operational, correction, or experiment decision is decision-bearing.
+- A decision-bearing pull request needs **both** the \`${REQUIRED_LABEL}\` label, applied before
+  merge, **and** three non-empty body sections spelled exactly:
+${headings}
+- The maintenance workflow fires on the merge event only. A missing label makes it exit silently;
+  missing sections with the label present make it fail visibly. Neither is repairable after merge:
+  labelling a merged pull request does nothing, and a missed entry has to be written by hand as a
+  fragment.
+- Supplying a pull-request body replaces the repository template wholesale. If you pass a body,
+  carry the three sections in it yourself.
+- A mechanical pull request carries no label; delete the three sections from its body.
+- A narrative-only pull request (a generated proposal or a repair) never carries the label, or it
+  would recursively generate an entry about maintaining the narrative.
+- Never rewrite an accepted entry to read as though a later framing had been there all along. A
+  reversal is a new entry of kind \`correction\` that cites the original by slug.
+${INSTRUCTIONS_END}
+`;
+}
+
+const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
+
+/**
+ * Record the narrative contract in the repository's canonical agent instruction file. An explicit
+ * file wins; otherwise AGENTS.md, then CLAUDE.md, then a new AGENTS.md. The contract counts as
+ * present when either standard file already holds the markers or mentions the label — the latter
+ * covers rules an agent-driven install wrote before markers existed. Never overwrites.
+ */
+export function ensureAgentInstructions(config, instructionsFile) {
+  const candidates = instructionsFile ? [instructionsFile] : INSTRUCTION_FILES;
+  for (const path of candidates) {
+    if (!existsSync(path)) continue;
+    const text = readFileSync(path, "utf8");
+    if (text.includes(INSTRUCTIONS_BEGIN) || text.includes(REQUIRED_LABEL)) return { status: "skipped", path };
+  }
+  const block = agentInstructions(config);
+  const path = instructionsFile ?? INSTRUCTION_FILES.find((file) => existsSync(file)) ?? "AGENTS.md";
+  if (existsSync(path)) {
+    writeFileSync(path, appendPreserving(readFileSync(path, "utf8"), block));
+    return { status: "appended", path };
+  }
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `# Repository agent instructions\n\n${block}`);
+  return { status: "created", path };
+}
+
+/**
+ * Scaffold a consumer repository: run init, write the workflows, make the PR template carry the
+ * narrative sections, and record the narrative contract in the agent instruction file. Never
+ * overwrites existing content; it only creates missing files or appends to existing ones. Returns
+ * the created, skipped and appended paths plus the manual follow-ups the CLI cannot perform, so a
+ * human or an installing agent receives one deterministic, machine-readable result.
+ */
+export function install(configPath = ".project-narrative.json", { instructionsFile } = {}) {
   init(configPath);
-  const created = [];
-  const skipped = [];
+  const config = loadConfig(configPath);
+  const result = { created: [], skipped: [], appended: [] };
+  const record = ({ status, path, paths }) => result[status].push(...(paths ?? [path]));
   for (const [path, contents] of Object.entries(SCAFFOLD)) {
+    if (path === STANDARD_TEMPLATE) continue; // handled by ensureTemplateSections
     if (existsSync(path)) {
-      skipped.push(path);
+      result.skipped.push(path);
       continue;
     }
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, contents);
-    created.push(path);
+    result.created.push(path);
   }
+  const template = ensureTemplateSections();
+  record(template);
+  record(ensureAgentInstructions(config, instructionsFile));
   const followUps = [
     "Settings > Actions > General > Workflow permissions: select 'Read and write permissions' " +
       "and enable 'Allow GitHub Actions to create and approve pull requests'.",
@@ -347,26 +501,35 @@ export function install(configPath = ".project-narrative.json") {
     "Commit and merge these files to the default branch before the first decision capture; " +
       "workflows only run from files already on the default branch.",
   ];
-  return { created, skipped, followUps };
+  if (template.followUp) followUps.push(template.followUp);
+  return { ...result, followUps };
 }
 
 function usage() {
-  console.log("Usage: narrative <init|install|validate|compile|check> [--config path]");
+  console.log("Usage: narrative <init|install|validate|compile|check> [--config path] [--instructions-file path]");
 }
 
 function reportInstall(result) {
-  for (const path of result.created) console.log(`  created ${path}`);
-  for (const path of result.skipped) console.log(`  kept    ${path} (already present)`);
+  for (const path of result.created) console.log(`  created  ${path}`);
+  for (const path of result.appended) console.log(`  appended ${path} (existing content kept)`);
+  for (const path of result.skipped) console.log(`  kept     ${path} (already present)`);
   console.log("Manual follow-ups the CLI cannot perform:");
   for (const step of result.followUps) console.log(`  - ${step}`);
 }
 
+function optionValue(argv, name) {
+  const index = argv.indexOf(name);
+  if (index < 0) return undefined;
+  const value = argv[index + 1];
+  if (!value || value.startsWith("--")) throw new Error(`${name} requires a path`);
+  return value;
+}
+
 function main(argv) {
   const command = argv[0];
-  const configIndex = argv.indexOf("--config");
-  const configPath = configIndex >= 0 ? argv[configIndex + 1] : ".project-narrative.json";
+  const configPath = optionValue(argv, "--config") ?? ".project-narrative.json";
   if (command === "init") init(configPath);
-  else if (command === "install") reportInstall(install(configPath));
+  else if (command === "install") reportInstall(install(configPath, { instructionsFile: optionValue(argv, "--instructions-file") }));
   else if (command === "validate") loadFragments(loadConfig(configPath));
   else if (command === "compile") compile(configPath);
   else if (command === "check") compile(configPath, true);

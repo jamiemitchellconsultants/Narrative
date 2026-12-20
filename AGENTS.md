@@ -39,16 +39,22 @@ Preserve these behaviors unless a reviewed decision explicitly changes them:
   preamble content.
 - `narrative install` scaffolds a consumer repository — everything `init` does plus the maintenance
   and validation workflows and the PR template — without overwriting any existing file, and reports
-  the manual follow-ups (workflow PR permission, the trigger label) it cannot perform. `INSTALL.md`
-  is the agent-facing consumer-install recipe and is distinct from this file, which governs
-  developing the processor.
-- `INSTALL.md` additionally requires the installing agent to record the narrative contract in the
-  consumer's own canonical agent instruction file (`CLAUDE.md` or `AGENTS.md`, whichever that
-  repository already treats as authoritative), created if absent and appended to if present, never
-  overwritten. This is a recipe obligation, not CLI behaviour: `install` does not write instruction
-  files. Scaffolding only makes the mechanism available — a consumer whose agents were never told
-  the rules merges decision-bearing pull requests that produce no entry, silently, which is the
-  observed failure mode this step exists to prevent.
+  the manual follow-ups (workflow PR permission, the trigger label) it cannot perform. Existing
+  content is only ever appended to, never rewritten. `INSTALL.md` is the agent-facing
+  consumer-install recipe and is distinct from this file, which governs developing the processor.
+- `install` makes the PR template carry the three narrative headings: it creates the standard
+  template when none exists and appends the narrative block to a single existing template that has
+  none of them. A template with only some headings, or several templates, is left unchanged and
+  reported as a follow-up, because the CLI cannot tell which template decision-bearing pull
+  requests use.
+- `install` records the narrative contract in the consumer's canonical agent instruction file:
+  `--instructions-file` if given, otherwise `AGENTS.md`, then `CLAUDE.md`, then a new `AGENTS.md`.
+  The block sits between `<!-- project-narrative:begin -->` and `<!-- project-narrative:end -->`
+  and is appended, never overwritten. The contract counts as already present when either standard
+  file holds the markers or mentions the trigger label. Scaffolding only makes the mechanism
+  available — a consumer whose agents were never told the rules merges decision-bearing pull
+  requests that produce no entry, silently, which is the observed failure mode this step exists to
+  prevent.
 - `narrative validate` validates fragment schema and content.
 - `narrative compile` deterministically regenerates the configured output from fragments.
 - `narrative check` fails when fragments are invalid or the compiled output is stale.

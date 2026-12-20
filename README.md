@@ -37,9 +37,18 @@ npx --yes --package=github:jamiemitchellconsultants/Narrative narrative install
 ```
 
 `narrative install` is non-destructive and scaffolds the configuration, preamble, compiled
-`Narrative.md`, the three workflows, and the PR template in one step. It then prints the three manual
-follow-ups it cannot perform for you: enabling workflow PR-creation permission, creating the
-`narrative-required` label, and merging the scaffolded files to your default branch.
+`Narrative.md` and the three workflows in one step. It also makes your PR template carry the three
+narrative sections and records the narrative rules in your agent instruction file (`AGENTS.md`, else
+`CLAUDE.md`, else a new `AGENTS.md`; choose another with `--instructions-file`), appending to existing
+files and never overwriting them. It then prints the three manual follow-ups it cannot perform for
+you: enabling workflow PR-creation permission, creating the `narrative-required` label, and merging
+the scaffolded files to your default branch.
+
+**Re-running on an existing installation:** `install` now appends the narrative block to a single PR
+template that has none of the three headings, and appends a marked rules block to `AGENTS.md` or
+`CLAUDE.md` unless one of them already mentions `narrative-required`. Review both appends in the
+resulting diff before committing. Nothing is rewritten, and a template with only some of the headings
+or several templates is reported rather than changed.
 
 If you drive setup through a coding agent — for example *"add jamiemitchellconsultants/narrative to
 this repo"* — point it at [`INSTALL.md`](INSTALL.md), which is written for the installing agent and
@@ -352,6 +361,21 @@ What changes, what trade-offs result, and what remains deliberately open?
 The three heading names are an interface consumed by the processor and must remain exact. A labelled
 PR missing any of them fails visibly instead of receiving invented rationale.
 
+`narrative install` handles this step: it creates the template when you have none, and appends the
+classification and three sections to a single existing template that lacks all of them. It leaves a
+template with only some of the headings, or a set of several templates, unchanged and tells you which
+headings to add where.
+
+### 9a. Tell your coding agents the rules
+
+A template is not enough on its own: an agent that opens a pull request with its own body replaces
+the template wholesale and never sees it. `narrative install` therefore appends a block between
+`<!-- project-narrative:begin -->` and `<!-- project-narrative:end -->` to your canonical agent
+instruction file — `AGENTS.md`, else `CLAUDE.md`, else a new `AGENTS.md`, or the file you name with
+`--instructions-file`. The block states the label-plus-sections rule, that capture happens on merge
+only and cannot be repaired afterwards, and that `Narrative.md` is never hand-edited. It is skipped
+when either file already holds the markers or mentions `narrative-required`.
+
 ### 10. Optionally protect the accepted record
 
 Add these paths to `.github/CODEOWNERS` if narrative changes require specific human approval:
@@ -374,8 +398,10 @@ Your installation PR should contain at least:
 ├── pull_request_template.md
 └── workflows/
     ├── maintain-narrative.yml
+    ├── refresh-narrative.yml
     └── validate-narrative.yml
 .project-narrative.json
+AGENTS.md            (or CLAUDE.md — the narrative rules block)
 Narrative.md
 narrative/
 └── preamble.md
@@ -500,8 +526,12 @@ The CLI requires Node.js 20 or newer and has no runtime dependencies:
 # Create missing standard files and compile the initial document
 node bin/narrative.mjs init
 
-# Scaffold everything init does, plus the workflows and PR template (non-destructive)
+# Scaffold everything init does, plus the workflows, PR template sections and agent rules
+# (creates or appends only; never overwrites)
 node bin/narrative.mjs install
+
+# Record the agent rules in a specific instruction file instead of AGENTS.md / CLAUDE.md
+node bin/narrative.mjs install --instructions-file docs/AGENT_RULES.md
 
 # Validate every fragment
 node bin/narrative.mjs validate
