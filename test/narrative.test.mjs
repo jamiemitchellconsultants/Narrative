@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { parseFragment, render, loadFragments, createFragment, summariseDecision, slugify, install, SCAFFOLD } from "../bin/narrative.mjs";
+import { parseFragment, render, loadFragments, createFragment, summariseDecision, slugify, install, SCAFFOLD, ACTION_REF } from "../bin/narrative.mjs";
 
 const repoRoot = process.cwd();
 
@@ -398,6 +398,19 @@ test("the consumer workflow routes each event to one job holding only that job's
   assert.match(refresh, /mode: refresh/);
 
   for (const job of Object.values(jobs)) assert.match(job, /uses: jamiemitchellconsultants\/Narrative@/);
+});
+
+test("the consumer workflow pins released versions rather than moving branches", () => {
+  const workflow = SCAFFOLD[WORKFLOW];
+  // A major tag receives compatible fixes; a consumer never tracks unreviewed commits on main.
+  assert.equal(ACTION_REF, "jamiemitchellconsultants/Narrative@v1");
+  assert.doesNotMatch(workflow, /@main\b/);
+  const actions = [...workflow.matchAll(/uses: (\S+)/g)].map((match) => match[1]);
+  assert.ok(actions.length > 0);
+  for (const action of actions) assert.match(action, /@v\d+$/, action);
+  // actions/checkout@v4 runs on the deprecated Node 20 runtime.
+  assert.ok(actions.includes("actions/checkout@v5"));
+  assert.ok(!actions.some((action) => action.startsWith("actions/checkout@") && action !== "actions/checkout@v5"));
 });
 
 test("the published workflow example and README match what install scaffolds", () => {

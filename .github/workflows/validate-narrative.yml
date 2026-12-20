@@ -11,7 +11,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Validate fragments and compiled narrative
         uses: ./
         with:
@@ -24,7 +24,7 @@ jobs:
       # Pre-merge mirror of the post-merge maintain gate: a narrative-required PR body must carry
       # the same non-empty H2 sections the maintain action reads, using the same parser, so a
       # missing heading fails review instead of silently failing after merge.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Require narrative sections in the PR body
         uses: ./
         with:

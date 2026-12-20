@@ -97,17 +97,29 @@ is enabled. Complete the steps on a branch and merge them through your normal re
 
 ### 1. Check action access
 
-This action is currently referenced as:
+The workflow references the action by its major-version tag:
 
 ```yaml
-uses: jamiemitchellconsultants/Narrative@main
+uses: jamiemitchellconsultants/Narrative@v1
 ```
 
 The consumer repository must be allowed to use public GitHub actions. For a private organisation,
 check **Settings → Actions → General → Actions permissions** and ensure public actions are allowed.
 
-Using `@main` receives processor updates immediately. For stricter supply-chain control, replace it
-with a reviewed commit SHA and update that pin deliberately when adopting a new processor version.
+Choose how tightly to pin:
+
+| Reference | Receives |
+|---|---|
+| `@v1` | Every compatible 1.x release. Inputs, configuration, fragment format, section names and automation branch names do not change within a major version. |
+| `@v1.0.0` | Exactly that release; move the pin deliberately. |
+| A full commit SHA | Exactly that commit; the strongest supply-chain control. |
+| `@main` | Unreleased commits as they merge. Not recommended for consumers. |
+
+**Upgrading from `@main`:** installations created before the first release reference `@main`, which
+keeps working. Replace `@main` with `@v1` in each workflow file to receive only released versions.
+
+The scaffolded workflow uses `actions/checkout@v5`, which runs on Node.js 24. Self-hosted runners
+need runner version 2.327.1 or later.
 
 ### 2. Allow the workflow to create narrative pull requests
 
@@ -249,8 +261,8 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: jamiemitchellconsultants/Narrative@main
+      - uses: actions/checkout@v5
+      - uses: jamiemitchellconsultants/Narrative@v1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           mode: install
@@ -264,14 +276,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Validate fragments and compiled narrative
-        uses: jamiemitchellconsultants/Narrative@main
+        uses: jamiemitchellconsultants/Narrative@v1
         with:
           mode: check
       - name: Require narrative sections on a labelled pull request
         if: ${{ !cancelled() }}
-        uses: jamiemitchellconsultants/Narrative@main
+        uses: jamiemitchellconsultants/Narrative@v1
         with:
           mode: sections
           required-label: narrative-required
@@ -284,10 +296,10 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: jamiemitchellconsultants/Narrative@main
+      - uses: jamiemitchellconsultants/Narrative@v1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           required-label: narrative-required
@@ -311,12 +323,12 @@ jobs:
       group: narrative-refresh
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           # Always execute the trusted default-branch files, not a proposal's checkout.
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
-      - uses: jamiemitchellconsultants/Narrative@main
+      - uses: jamiemitchellconsultants/Narrative@v1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           mode: refresh
@@ -367,9 +379,9 @@ its pushes refresh anything. For each proposal:
 | Any other file conflicts | No change; the run fails naming the files, for a human to resolve |
 | The merged fragments do not validate (for example a duplicate slug) | No change; the run fails with the validation error |
 
-Every pushed commit has passed `narrative check` before it is pushed. Because pushes made with
-`GITHUB_TOKEN` do not start other workflows, the validation workflow does not re-run on the
-refreshed commit; the check inside `refresh` stands in for it. A push rejected because the branch
+Every pushed commit has passed `narrative check` before it is pushed. A push made with
+`GITHUB_TOKEN` may not start the validation run on the refreshed commit, or may start one that waits
+for a maintainer's approval; the check inside `refresh` stands in for it either way. A push rejected because the branch
 moved during the run is reported as a warning and retried on the next push to its base branch.
 
 Running `refresh` after `maintain` in the same run closes a race where a push refresh sees no
@@ -631,11 +643,34 @@ node bin/narrative.mjs check
 node bin/narrative.mjs check --config path/to/project-narrative.json
 ```
 
-When invoking the public repository without a local clone, use:
+When invoking the public repository without a local clone, use (add `#v1.0.0` after the repository
+name to run a specific release):
 
 ```bash
 npx --yes --package=github:jamiemitchellconsultants/Narrative narrative check
 ```
+
+## Action reference
+
+`uses: jamiemitchellconsultants/Narrative@v1`
+
+| Input | Default | Purpose |
+|---|---|---|
+| `mode` | `maintain` | Which job to run; see below. |
+| `github-token` | — | `secrets.GITHUB_TOKEN`. Needed by `maintain`, `refresh` and `install`; `check` and `sections` use no token. |
+| `config` | `.project-narrative.json` | Path to the configuration file. |
+| `required-label` | `narrative-required` | The opt-in label. `maintain` captures only merged PRs carrying it, `sections` checks only PRs carrying it, and `install` creates it. Empty means every PR. |
+| `instructions-file` | empty | `install` only: the agent instruction file for the narrative rules. Empty means `AGENTS.md`, else `CLAUDE.md`, else a new `AGENTS.md`. |
+
+| Mode | Runs on | Does | Permissions |
+|---|---|---|---|
+| `check` | Pull requests | Validates fragments and fails if the compiled output is stale. Local and network-free. | `contents: read` |
+| `sections` | Pull requests | Fails a labelled PR whose body lacks a non-empty narrative section. Reads the event only. | none |
+| `maintain` | Merged pull requests | Writes the fragment and opens the draft proposal on `automation/narrative-pr-<number>`. | `contents: write`, `pull-requests: write` |
+| `refresh` | Pushes, manual runs, after `maintain` | Merges each open proposal's base branch into it and recompiles. Never force-pushes. | `contents: write`, `pull-requests: read` |
+| `install` | Manual run on the default branch | Proposes the remaining installation files on `automation/narrative-install` and creates the label. | `contents: write`, `pull-requests: write`, `issues: write` |
+
+The scaffolded [`examples/narrative.yml`](examples/narrative.yml) wires every mode to its event.
 
 ## Troubleshooting
 
@@ -680,7 +715,7 @@ node /path/to/Narrative/bin/narrative.mjs compile
 
 Commit the edited fragment and regenerated document together.
 
-### GitHub cannot resolve `jamiemitchellconsultants/Narrative@main`
+### GitHub cannot resolve `jamiemitchellconsultants/Narrative@v1`
 
 Check consumer action permissions and verify that the referenced branch, tag, or SHA exists. A
 public consumer cannot use an action stored only in an inaccessible private repository.
@@ -702,12 +737,15 @@ branch into the proposal branch, take either side of `Narrative.md`, run `narrat
 If the refresh run fails naming other files, someone edited the proposal branch beyond its
 fragment; resolve those files by hand, then recompile as above.
 
-### The generated narrative PR has no checks
+### The generated narrative PR has no checks, or its checks wait for approval
 
-GitHub does not start new workflow runs for some events created with the repository's own
-`GITHUB_TOKEN`. A later human-authenticated push to the automation branch will trigger normal PR
-checks. Regardless, review the deterministic fragment and compiled diff before merging and retain
-branch protection appropriate to your repository.
+Proposal and onboarding pull requests are opened by `github-actions[bot]` with the repository's own
+`GITHUB_TOKEN`. Depending on the repository's settings and history, GitHub either runs their checks,
+holds them until a maintainer chooses **Approve and run** on the pull request (common in a new
+repository, where the bot counts as a first-time contributor), or does not start them. A later push
+to the automation branch by a person also starts the checks. Every proposal and onboarding branch has
+already passed `narrative check` before it was pushed. Regardless, review the fragment and compiled
+diff before merging and retain branch protection appropriate to your repository.
 
 ## Security and governance notes
 

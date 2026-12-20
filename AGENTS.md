@@ -111,6 +111,16 @@ commands.
 
 When changing a public contract, document migration or compatibility consequences in `README.md`.
 
+## Releases
+
+- Consumers reference the action by major-version tag (`ACTION_REF` in `bin/narrative.mjs`, currently
+  `@v1`). A release is an immutable `vX.Y.Z` tag on `main` plus moving the `vX` tag to it, and
+  `package.json` carries the same version.
+- A change that breaks a public interface listed above requires a new major version, a new
+  `ACTION_REF`, and migration notes in `README.md`. Everything else ships within the current major.
+- Pushing or moving tags and publishing a GitHub Marketplace release are maintainer actions; an agent
+  proposes them and does not perform them unasked.
+
 ## Testing expectations
 
 Tests should cover the successful path and relevant rejection paths, including:

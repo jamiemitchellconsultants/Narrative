@@ -1,6 +1,6 @@
 {
   "name": "@jamiemitchellconsultants/narrative",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "A deterministic, review-first project narrative processor for GitHub repositories.",
   "type": "module",
   "bin": {

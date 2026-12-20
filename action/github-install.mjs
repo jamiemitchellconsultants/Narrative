@@ -85,7 +85,7 @@ const body = [
   result.created.length ? `### Created\n\n${list(result.created)}` : "",
   result.appended.length ? `### Appended\n\nExisting content is unchanged; the narrative block is added at the end.\n\n${list(result.appended)}` : "",
   result.skipped.length ? `### Kept as they are\n\n${list(result.skipped)}` : "",
-  `### Checks\n\n\`narrative check\` passed before this branch was pushed. Pull requests opened by \`GITHUB_TOKEN\` do not start workflows, so no checks run here until someone pushes to this branch.${requiredLabel ? ` The \`${requiredLabel}\` label exists.` : ""}`,
+  `### Checks\n\n\`narrative check\` passed before this branch was pushed. Because \`github-actions[bot]\` opened this pull request, GitHub may hold its checks until a maintainer chooses **Approve and run** on the pull request.${requiredLabel ? ` The \`${requiredLabel}\` label exists.` : ""}`,
   `### Before merging\n\n${[...remaining, ...(result.appended.length ? ["Review the narrative block added to each file under Appended."] : []), `Merge this pull request to finish installing. Do not add the \`${requiredLabel || REQUIRED_LABEL}\` label to it: installing the processor is a mechanical change.`].map((step) => `- ${step}`).join("\n")}`,
 ].filter(Boolean).join("\n\n");
 

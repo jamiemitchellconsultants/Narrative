@@ -197,9 +197,10 @@ export function init(configPath = ".project-narrative.json") {
   compile(configPath);
 }
 
-// The consumer action reference. Pinning a reviewed tag or SHA is stronger supply-chain practice;
-// keep this in one place so a single edit repoints every scaffolded workflow.
-export const ACTION_REF = "jamiemitchellconsultants/Narrative@main";
+// The consumer action reference: the major-version tag, which moves only to compatible 1.x releases.
+// Consumers wanting a fixed version can pin vX.Y.Z or a commit SHA. Keep this in one place so a single
+// edit repoints every scaffolded workflow; a breaking change to a public interface needs a new major.
+export const ACTION_REF = "jamiemitchellconsultants/Narrative@v1";
 export const REQUIRED_LABEL = "narrative-required";
 export const LABEL_DESCRIPTION = "Merged PR must produce a reviewed project narrative entry";
 export const LABEL_COLOR = "1D76DB";
@@ -293,7 +294,7 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ${ACTION_REF}
         with:
           github-token: \${{ secrets.GITHUB_TOKEN }}
@@ -308,7 +309,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Validate fragments and compiled narrative
         uses: ${ACTION_REF}
         with:
@@ -328,7 +329,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - uses: ${ACTION_REF}
@@ -355,7 +356,7 @@ jobs:
       group: narrative-refresh
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           # Always execute the trusted default-branch files, not a proposal's checkout.
           ref: \${{ github.event.repository.default_branch }}
