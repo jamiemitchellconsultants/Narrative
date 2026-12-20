@@ -1,4 +1,4 @@
-name: Project Narrative
+name: Narrative Decision Record
 description: Propose and compile an evidence-backed project narrative entry after a pull request merges, and keep open proposals mergeable.
 author: Jamie Mitchell Consultants
 inputs:
