@@ -29,8 +29,31 @@ ordering, or merging.
 
 ## Quick install
 
-Most adopters do not need the step-by-step guide. From the root of your repository, with Node.js 20
-or newer:
+Most adopters do not need the step-by-step guide. There are three ways to install, and they produce
+the same files.
+
+### From GitHub, with no local tools
+
+1. Copy [`examples/narrative.yml`](examples/narrative.yml) to `.github/workflows/narrative.yml` in
+   your repository and commit it to the default branch. This is the only file you add by hand:
+   GitHub does not let a workflow's own token create or change workflow files.
+2. In **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to
+   create and approve pull requests**.
+3. Open **Actions → Project Narrative → Run workflow** on the default branch, with `task` left as
+   `install`.
+4. Review and merge the draft pull request **chore: install Project Narrative** that the run opens.
+   Do not label it.
+
+The run scaffolds everything else (configuration, preamble, compiled `Narrative.md`, the PR template
+sections and the agent rules described below), checks the result with `narrative check`, creates
+the `narrative-required` label, and opens the draft from `automation/narrative-install`. It never
+commits to your default branch. If step 2 was skipped, the run pushes the branch, then fails naming
+the setting and a link to open the pull request yourself. Running it again is safe: it updates the
+same branch and pull request, and does nothing once the installation is merged.
+
+### From a terminal
+
+From the root of your repository, with Node.js 20 or newer:
 
 ```bash
 npx --yes --package=github:jamiemitchellconsultants/Narrative narrative install
@@ -49,6 +72,8 @@ template that has none of the three headings, and appends a marked rules block t
 `CLAUDE.md` unless one of them already mentions `narrative-required`. Review both appends in the
 resulting diff before committing. Nothing is rewritten, and a template with only some of the headings
 or several templates is reported rather than changed.
+
+### Through a coding agent
 
 If you drive setup through a coding agent — for example *"add jamiemitchellconsultants/narrative to
 this repo"* — point it at [`INSTALL.md`](INSTALL.md), which is written for the installing agent and
@@ -190,10 +215,33 @@ on:
       - "narrative/**"
       - "Narrative.md"
   workflow_dispatch:
+    inputs:
+      task:
+        description: "install proposes the remaining files on a draft pull request; refresh repairs open proposals"
+        type: choice
+        options: [install, refresh]
+        default: install
 
 permissions: {}
 
 jobs:
+  # Manual, once: scaffold everything except this workflow, create the trigger label, and open a
+  # draft onboarding pull request. Safe to rerun; it changes nothing on an installed repository.
+  install:
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'install'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jamiemitchellconsultants/Narrative@main
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          mode: install
+          required-label: narrative-required
+
   # Before merge: fragments must validate, the compiled output must be fresh, and a labelled pull
   # request must carry the three sections maintenance reads after merge, which cannot be added later.
   validate:
@@ -231,14 +279,14 @@ jobs:
           required-label: narrative-required
 
   # Keep open proposals mergeable: merge each proposal's own base branch into it and recompile.
-  # Runs after a narrative push, a manual run, or a successful maintenance run, so a proposal
+  # Runs after a narrative push, a manual refresh, or a successful maintenance run, so a proposal
   # created from an older merge commit is repaired without waiting for the next push.
   refresh:
     needs: maintain
     if: >-
       !cancelled() && (
         github.event_name == 'push' ||
-        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'refresh') ||
         needs.maintain.result == 'success'
       )
     runs-on: ubuntu-latest
@@ -263,6 +311,12 @@ jobs:
 One file runs the whole processor. The workflow grants no permissions itself; each job runs only for
 its own event and holds only what it needs.
 
+**`install`** runs only when you start the workflow by hand with `task: install` on the default
+branch. It runs `narrative install` without writing workflow files, checks the result, creates the
+label, force-updates `automation/narrative-install` and opens a draft pull request against the default
+branch if none is open. It needs `issues: write` only to create the label. See
+[Quick install](#from-github-with-no-local-tools).
+
 **`validate`** runs on every pull-request event except closing. `mode: check` rejects invalid
 fragments and a compiled document that no longer matches its fragments. `mode: sections` fails a
 pull request that carries `narrative-required` but lacks a non-empty `## Narrative Context`,
@@ -283,7 +337,7 @@ filenames are unique. The compiled file is a projection, so the correct resoluti
 merge the proposal's base branch and recompile, never to hand-merge.
 
 `refresh` runs after a narrative push, after a successful `maintain` job in the same run, and on a
-manual **Run workflow**. It lists open pull requests whose head is this repository's own
+manual **Run workflow** with `task: refresh`. It lists open pull requests whose head is this repository's own
 `automation/narrative-pr-<number>` branch and merges each one's own base branch into it. A push
 refreshes only the proposals targeting the pushed branch; maintenance and manual runs refresh every
 proposal. Pushes to proposal branches are ignored. The job always checks out the default branch, so
@@ -580,7 +634,9 @@ GitHub Actions is not permitted to create or approve pull requests.
 ```
 
 Enable **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and
-approve pull requests**, then rerun the failed workflow.
+approve pull requests**, then rerun the failed workflow. When the `install` job fails this way, its
+error also links to a page where you can open the onboarding pull request from
+`automation/narrative-install` yourself.
 
 ### The maintenance workflow succeeded but did nothing
 
@@ -624,8 +680,8 @@ branch in a custom runner, remove or rename that local branch before retrying.
 ### A narrative proposal PR has a merge conflict on `Narrative.md`
 
 Another entry merged first. The refresh workflow repairs this after the next narrative push or
-successful maintenance. Use the workflow's **Run workflow** button to repair an existing proposal
-without waiting for another merge. To resolve it by hand, merge the proposal's base
+successful maintenance. Use the workflow's **Run workflow** button with `task: refresh` to repair an
+existing proposal without waiting for another merge. To resolve it by hand, merge the proposal's base
 branch into the proposal branch, take either side of `Narrative.md`, run `narrative compile` and
 `narrative check`, and commit. Never reconcile the conflict markers.
 
@@ -649,6 +705,9 @@ branch protection appropriate to your repository.
 - The refresh job needs `contents: write` to push merge commits to proposal branches and
   `pull-requests: read` to list open proposals. It never force-pushes and touches only this
   repository's own `automation/narrative-pr-<number>` branches.
+- The install job needs `contents: write` to push `automation/narrative-install`,
+  `pull-requests: write` to open the onboarding draft and `issues: write` to create the label. It runs
+  only from a manual run on the default branch and never pushes to the default branch.
 - No PAT, GitHub App secret, model credential, or external API key is required.
 - The action treats PR prose as data and does not execute it as shell input.
 - Compilation is local, model-free, network-free, and deterministic.

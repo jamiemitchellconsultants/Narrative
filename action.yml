@@ -3,10 +3,10 @@ description: Propose and compile an evidence-backed project narrative entry afte
 author: Jamie Mitchell Consultants
 inputs:
   github-token:
-    description: Token used to create the narrative proposal branch and pull request, or to list and update open proposals in refresh mode.
+    description: Token used to create the narrative proposal branch and pull request, to list and update open proposals in refresh mode, or to create the label and onboarding pull request in install mode.
     required: false
   mode:
-    description: Use maintain for merged-PR capture, check for deterministic validation, sections to require the narrative sections in a labelled pull request body before merge, or refresh to recompile open proposals after their base branch moves.
+    description: Use maintain for merged-PR capture, check for deterministic validation, sections to require the narrative sections in a labelled pull request body before merge, refresh to recompile open proposals after their base branch moves, or install (from a manual run on the default branch) to propose the remaining installation files on a draft pull request.
     required: false
     default: maintain
   config:
@@ -14,9 +14,13 @@ inputs:
     required: false
     default: .project-narrative.json
   required-label:
-    description: Only maintain PRs carrying this label, and in sections mode only require the sections on PRs carrying it. Empty means every PR.
+    description: Only maintain PRs carrying this label, and in sections mode only require the sections on PRs carrying it. Empty means every PR. Install mode creates this label.
     required: false
     default: narrative-required
+  instructions-file:
+    description: Install mode only. The agent instruction file to record the narrative rules in. Empty means AGENTS.md, else CLAUDE.md, else a new AGENTS.md.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -40,6 +44,15 @@ runs:
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_REQUIRED_LABEL: ${{ inputs.required-label }}
       run: node "${{ github.action_path }}/action/github-action.mjs"
+    - name: Install project narrative
+      if: inputs.mode == 'install'
+      shell: bash
+      env:
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_REQUIRED_LABEL: ${{ inputs.required-label }}
+        INPUT_INSTRUCTIONS_FILE: ${{ inputs.instructions-file }}
+      run: node "${{ github.action_path }}/action/github-install.mjs"
     - name: Refresh open narrative proposals
       if: inputs.mode == 'refresh'
       shell: bash

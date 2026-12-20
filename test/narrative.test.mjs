@@ -146,13 +146,14 @@ test("install scaffolds workflows, template, instructions, and the compiled docu
     const first = install();
     for (const path of Object.keys(SCAFFOLD)) assert.ok(existsSync(path), `missing ${path}`);
     assert.ok(existsSync("Narrative.md"));
-    assert.deepEqual(first.created.sort(), [...Object.keys(SCAFFOLD), "AGENTS.md"].sort());
+    const initFiles = [".project-narrative.json", "narrative/preamble.md", "Narrative.md"];
+    assert.deepEqual(first.created.sort(), [...initFiles, ...Object.keys(SCAFFOLD), "AGENTS.md"].sort());
     assert.deepEqual(first.skipped, []);
     assert.deepEqual(first.appended, []);
     assert.ok(first.followUps.some((step) => /narrative-required/.test(step)));
 
     const snapshot = Object.fromEntries(
-      [...Object.keys(SCAFFOLD), "AGENTS.md"].map((path) => [path, readFileSync(path, "utf8")]),
+      [...initFiles, ...Object.keys(SCAFFOLD), "AGENTS.md"].map((path) => [path, readFileSync(path, "utf8")]),
     );
     const second = install();
     assert.deepEqual(second.created, []);
@@ -358,17 +359,23 @@ test("install scaffolds one consumer workflow in place of the three-file layout"
 test("the consumer workflow routes each event to one job holding only that job's permissions", () => {
   const { head, jobs } = workflowParts(SCAFFOLD[WORKFLOW]);
   assert.match(head, /^permissions: \{\}$/m, "the workflow must grant nothing by default");
-  assert.deepEqual(Object.keys(jobs).sort(), ["maintain", "refresh", "validate"]);
+  assert.deepEqual(Object.keys(jobs).sort(), ["install", "maintain", "refresh", "validate"]);
 
   // A paths filter on pull_request would stop maintenance for merges that touch no narrative file.
   const pullRequest = /^  pull_request:\n((?:    .*\n)+)/m.exec(head)?.[1] ?? "";
   assert.match(pullRequest, /types: \[opened, edited, reopened, synchronize, labeled, unlabeled, closed\]/);
   assert.doesNotMatch(pullRequest, /paths/);
   assert.match(head, /^  push:\n    branches:\n      - "\*\*"\n      - "!automation\/narrative-pr-\*"\n    paths:/m);
-  assert.match(head, /^  workflow_dispatch:$/m);
+  // A manual run installs by default; the same button repairs conflicted proposals with task: refresh.
+  assert.match(head, /^  workflow_dispatch:\n    inputs:\n      task:\n(?:        .*\n)*        type: choice\n        options: \[install, refresh\]\n        default: install\n/m);
   assert.doesNotMatch(head, /workflow_run/);
 
-  const { validate, maintain, refresh } = jobs;
+  const { install: installJob, validate, maintain, refresh } = jobs;
+  assert.match(installJob, /if: github\.event_name == 'workflow_dispatch' && inputs\.task == 'install'\n/);
+  assert.match(installJob, /permissions:\n      contents: write\n      pull-requests: write\n      issues: write\n    steps:/);
+  assert.match(installJob, /mode: install/);
+  assert.match(installJob, /github-token: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+  assert.match(installJob, /required-label: narrative-required/);
   assert.match(validate, /github\.event_name == 'pull_request' && github\.event\.action != 'closed'/);
   assert.match(validate, /permissions:\n      contents: read\n    steps:/);
   assert.match(validate, /mode: check/);
@@ -384,7 +391,7 @@ test("the consumer workflow routes each event to one job holding only that job's
 
   // Refresh after a push, a manual run, or a successful maintenance run in the same workflow run.
   assert.match(refresh, /needs: maintain/);
-  assert.match(refresh, /!cancelled\(\) && \(\n\s+github\.event_name == 'push' \|\|\n\s+github\.event_name == 'workflow_dispatch' \|\|\n\s+needs\.maintain\.result == 'success'\n\s+\)/);
+  assert.match(refresh, /!cancelled\(\) && \(\n\s+github\.event_name == 'push' \|\|\n\s+\(github\.event_name == 'workflow_dispatch' && inputs\.task == 'refresh'\) \|\|\n\s+needs\.maintain\.result == 'success'\n\s+\)/);
   assert.match(refresh, /permissions:\n      contents: write\n      pull-requests: read\n/);
   assert.match(refresh, /concurrency:\n      group: narrative-refresh\n      cancel-in-progress: false/);
   assert.match(refresh, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
@@ -396,6 +403,17 @@ test("the consumer workflow routes each event to one job holding only that job's
 test("the published workflow example and README match what install scaffolds", () => {
   assert.equal(readFileSync(resolve(repoRoot, "examples/narrative.yml"), "utf8"), SCAFFOLD[WORKFLOW]);
   assert.ok(readFileSync(resolve(repoRoot, "README.md"), "utf8").includes(`\`\`\`yaml\n${SCAFFOLD[WORKFLOW]}\`\`\``));
+});
+
+test("install can scaffold everything except workflows, which GITHUB_TOKEN cannot push", () => {
+  inTempRepo(() => {
+    const result = install(".project-narrative.json", { workflows: false });
+    assert.ok(!existsSync(WORKFLOW));
+    assert.ok(!result.created.includes(WORKFLOW) && !result.skipped.includes(WORKFLOW));
+    for (const path of [".project-narrative.json", "Narrative.md", ".github/pull_request_template.md", "AGENTS.md"]) {
+      assert.ok(result.created.includes(path), path);
+    }
+  });
 });
 
 test("install keeps an existing three-workflow layout instead of adding a duplicate workflow", () => {

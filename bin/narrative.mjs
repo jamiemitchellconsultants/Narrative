@@ -201,6 +201,8 @@ export function init(configPath = ".project-narrative.json") {
 // keep this in one place so a single edit repoints every scaffolded workflow.
 export const ACTION_REF = "jamiemitchellconsultants/Narrative@main";
 export const REQUIRED_LABEL = "narrative-required";
+export const LABEL_DESCRIPTION = "Merged PR must produce a reviewed project narrative entry";
+export const LABEL_COLOR = "1D76DB";
 
 // The part of the PR template the processor depends on. A fresh install writes it beneath a generic
 // "Change" section; an existing template that lacks all three headings gets it appended verbatim.
@@ -271,10 +273,33 @@ on:
       - "narrative/**"
       - "Narrative.md"
   workflow_dispatch:
+    inputs:
+      task:
+        description: "install proposes the remaining files on a draft pull request; refresh repairs open proposals"
+        type: choice
+        options: [install, refresh]
+        default: install
 
 permissions: {}
 
 jobs:
+  # Manual, once: scaffold everything except this workflow, create the trigger label, and open a
+  # draft onboarding pull request. Safe to rerun; it changes nothing on an installed repository.
+  install:
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'install'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ${ACTION_REF}
+        with:
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          mode: install
+          required-label: ${REQUIRED_LABEL}
+
   # Before merge: fragments must validate, the compiled output must be fresh, and a labelled pull
   # request must carry the three sections maintenance reads after merge, which cannot be added later.
   validate:
@@ -312,14 +337,14 @@ jobs:
           required-label: ${REQUIRED_LABEL}
 
   # Keep open proposals mergeable: merge each proposal's own base branch into it and recompile.
-  # Runs after a narrative push, a manual run, or a successful maintenance run, so a proposal
+  # Runs after a narrative push, a manual refresh, or a successful maintenance run, so a proposal
   # created from an older merge commit is repaired without waiting for the next push.
   refresh:
     needs: maintain
     if: >-
       !cancelled() && (
         github.event_name == 'push' ||
-        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'refresh') ||
         needs.maintain.result == 'success'
       )
     runs-on: ubuntu-latest
@@ -489,17 +514,27 @@ export function ensureAgentInstructions(config, instructionsFile) {
   return { status: "created", path };
 }
 
+export const FOLLOW_UP_WORKFLOW_PERMISSIONS = "Settings > Actions > General > Workflow permissions: select " +
+  "'Read and write permissions' and enable 'Allow GitHub Actions to create and approve pull requests'.";
+export const FOLLOW_UP_LABEL = `Create a repository label named exactly '${REQUIRED_LABEL}'.`;
+export const FOLLOW_UP_MERGE = "Commit and merge these files to the default branch before the first decision capture; " +
+  "workflows only run from files already on the default branch.";
+
 /**
- * Scaffold a consumer repository: run init, write the workflows, make the PR template carry the
+ * Scaffold a consumer repository: run init, write the workflow, make the PR template carry the
  * narrative sections, and record the narrative contract in the agent instruction file. Never
  * overwrites existing content; it only creates missing files or appends to existing ones. Returns
  * the created, skipped and appended paths plus the manual follow-ups the CLI cannot perform, so a
- * human or an installing agent receives one deterministic, machine-readable result.
+ * human or an installing agent receives one deterministic, machine-readable result. With
+ * `workflows: false` it writes no workflow file, for the install action: GITHUB_TOKEN cannot push one.
  */
-export function install(configPath = ".project-narrative.json", { instructionsFile } = {}) {
+export function install(configPath = ".project-narrative.json", { instructionsFile, workflows = true } = {}) {
+  const standard = loadConfig(configPath);
+  const initFiles = [configPath, standard.preamble, standard.output].map((path) => [path, existsSync(path)]);
   init(configPath);
   const config = loadConfig(configPath);
   const result = { created: [], skipped: [], appended: [] };
+  for (const [path, existed] of initFiles) result[existed ? "skipped" : "created"].push(path);
   const record = ({ status, path, paths }) => result[status].push(...(paths ?? [path]));
   const legacy = LEGACY_WORKFLOW_PATHS.filter((path) => existsSync(path));
   const layoutFollowUps = [];
@@ -513,7 +548,7 @@ export function install(configPath = ".project-narrative.json", { instructionsFi
   result.skipped.push(...legacy);
   for (const [path, contents] of Object.entries(SCAFFOLD)) {
     if (path === STANDARD_TEMPLATE) continue; // handled by ensureTemplateSections
-    if (path === WORKFLOW_PATH && legacy.length && !existsSync(path)) continue;
+    if (path === WORKFLOW_PATH && (!workflows || (legacy.length && !existsSync(path)))) continue;
     if (existsSync(path)) {
       result.skipped.push(path);
       continue;
@@ -525,13 +560,7 @@ export function install(configPath = ".project-narrative.json", { instructionsFi
   const template = ensureTemplateSections();
   record(template);
   record(ensureAgentInstructions(config, instructionsFile));
-  const followUps = [
-    "Settings > Actions > General > Workflow permissions: select 'Read and write permissions' " +
-      "and enable 'Allow GitHub Actions to create and approve pull requests'.",
-    `Create a repository label named exactly '${REQUIRED_LABEL}'.`,
-    "Commit and merge these files to the default branch before the first decision capture; " +
-      "workflows only run from files already on the default branch.",
-  ];
+  const followUps = [FOLLOW_UP_WORKFLOW_PERMISSIONS, FOLLOW_UP_LABEL, FOLLOW_UP_MERGE];
   followUps.push(...layoutFollowUps);
   if (template.followUp) followUps.push(template.followUp);
   return { ...result, followUps };

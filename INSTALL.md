@@ -125,8 +125,17 @@ honestly; do not weaken validation to make it pass.
   body; the processor only captures explicit evidence.
 - Do not change the three section heading names or the label spelling — they are public interfaces.
 
+## If the user has no terminal
+
+A user who cannot run Node or `npx` can install from GitHub instead: commit
+`examples/narrative.yml` from this repository as `.github/workflows/narrative.yml`, then start
+**Actions → Project Narrative → Run workflow** with `task: install`. The run opens a draft
+onboarding pull request with the same files `narrative install` produces, apart from the workflow.
+The README's Quick install section has the steps. When you have a terminal, prefer `narrative
+install`: it writes the workflow too, so the whole installation lands in one pull request.
+
 ## Pinning
 
-The scaffolded workflows reference `jamiemitchellconsultants/Narrative@main`, which receives updates
+The scaffolded workflow references `jamiemitchellconsultants/Narrative@main`, which receives updates
 immediately. For stricter supply-chain control, offer to replace `@main` with a reviewed tag or
-commit SHA in every workflow file.
+commit SHA in `.github/workflows/narrative.yml` (or in every workflow file of the older three-file layout).
