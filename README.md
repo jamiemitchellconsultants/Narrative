@@ -654,6 +654,12 @@ npx --yes --package=github:jamiemitchellconsultants/Narrative narrative check
 
 `uses: jamiemitchellconsultants/Narrative@v1`
 
+The action is listed on the GitHub Marketplace as
+[Narrative Decision Record](https://github.com/marketplace/actions/narrative-decision-record). The
+Marketplace requires a name unlike any existing account, and the `Project-Narrative` organisation
+already exists. Workflows still reference the action by repository, and the scaffolded workflow
+still appears as **Project Narrative** in the Actions tab.
+
 | Input | Default | Purpose |
 |---|---|---|
 | `mode` | `maintain` | Which job to run; see below. |

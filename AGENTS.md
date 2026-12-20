@@ -120,6 +120,9 @@ When changing a public contract, document migration or compatibility consequence
   `ACTION_REF`, and migration notes in `README.md`. Everything else ships within the current major.
 - Pushing or moving tags and publishing a GitHub Marketplace release are maintainer actions; an agent
   proposes them and does not perform them unasked.
+- The `name` in `action.yml` (`Narrative Decision Record`) is the Marketplace listing's identity and
+  URL. It must stay unique across Marketplace actions and GitHub accounts; changing it moves the
+  listing, so treat it as a public interface.
 
 ## Testing expectations
 
