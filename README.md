@@ -11,7 +11,8 @@ can review the wording before it becomes part of the repository's accepted recor
 
 ## How it works
 
-1. A project PR is labelled `narrative-required` and contains three narrative sections.
+1. A project PR is labelled `narrative-required` and contains three narrative sections, plus an
+   optional Narrative Kind.
 2. The project PR is reviewed and merged normally.
 3. A GitHub Actions workflow runs the external Project Narrative action.
 4. The action creates one fragment under `narrative/entries/` and recompiles `Narrative.md`.
@@ -172,11 +173,13 @@ Create `.project-narrative.json` at the repository root:
   "fragments": "narrative/entries",
   "preamble": "narrative/preamble.md",
   "output": "Narrative.md",
-  "summaryMaxCharacters": 240
+  "summaryMaxCharacters": 240,
+  "defaultKind": "product"
 }
 ```
 
-Change `title` to your project name. Keep the standard paths initially; custom paths work, but the
+Change `title` to your project name. `defaultKind` is the kind a proposal records when its pull
+request supplies no recognised `## Narrative Kind`; it is optional and defaults to `product`. Keep the standard paths initially; custom paths work, but the
 push path filters in the workflow (step 7) must be changed to match them.
 
 ### 5. Add the hand-authored preamble
@@ -441,7 +444,12 @@ Describe the repository change.
   operational, correction, or experimental decision.
 - Leave the label off for mechanical changes that do not alter project intent.
 
-Delete the three sections below when the PR does not require a narrative entry.
+Delete the narrative sections below when the PR does not require a narrative entry.
+
+## Narrative Kind
+
+<!-- Optional. One of: product, architecture, governance, operational, correction, experiment.
+Leave empty to use the repository's configured default. -->
 
 ## Narrative Context
 
@@ -456,11 +464,13 @@ What was chosen? Include material rejected alternatives where they aid future un
 What changes, what trade-offs result, and what remains deliberately open?
 ```
 
-The three heading names are an interface consumed by the processor and must remain exact. A labelled
-PR missing any of them fails visibly instead of receiving invented rationale.
+The three required heading names are an interface consumed by the processor and must remain exact. A
+labelled PR missing any of them fails visibly instead of receiving invented rationale. `## Narrative
+Kind` is optional; see [Narrative Kind](#narrative-kind).
 
 `narrative install` handles this step: it creates the template when you have none, and appends the
-classification and three sections to a single existing template that lacks all of them. It leaves a
+classification, the optional Kind and the three sections to a single existing template that lacks
+all three. It leaves a
 template with only some of the headings, or a set of several templates, unchanged and tells you which
 headings to add where.
 
@@ -515,8 +525,8 @@ a purely mechanical edit: the test should contain a real decision that can be de
 
 ### 2. Open the project PR
 
-Complete `Narrative Context`, `Narrative Decision`, and `Narrative Consequences` in the PR body. Keep
-the one-line decision clear: it becomes the generated index summary, bounded by
+Complete `Narrative Context`, `Narrative Decision`, and `Narrative Consequences` in the PR body, and
+optionally `Narrative Kind`. Keep the one-line decision clear: it becomes the generated index summary, bounded by
 `summaryMaxCharacters` without cutting a sentence or word in half.
 
 ### 3. Apply `narrative-required`
@@ -551,6 +561,8 @@ Confirm that:
 - Decision states what was chosen and preserves material rejected alternatives.
 - Consequences describe costs, effects, and deliberately open questions.
 - Evidence identifies the correct source PR and merge commit.
+- The kind fits the decision. The draft PR's description says whether it came from the PR's
+  Narrative Kind or from `defaultKind`.
 - The index summary is concise and complete.
 - `Narrative.md` contains the same entry as the fragment.
 - The validation workflow passes.
@@ -577,6 +589,40 @@ Apply `narrative-required` when a PR makes or changes a meaningful:
 Usually omit it for formatting, dependency refreshes with no policy choice, generated-file refreshes,
 typo fixes, and mechanical refactors that preserve intent. The objective is a replayable decision
 history, not a second commit log.
+
+## Narrative Kind
+
+Every entry has a kind, shown in the index. A pull request may name it in an optional
+`## Narrative Kind` section; without one, the proposal uses `defaultKind` from
+`.project-narrative.json` (`product` unless configured). The kind is never inferred from the PR's
+other content.
+
+| Kind | Use for |
+|---|---|
+| `product` | a product or domain decision |
+| `architecture` | an architecture or integration decision |
+| `governance` | a governance or development-process decision |
+| `operational` | an operational policy or practice |
+| `correction` | a correction to an earlier recorded decision or shipped behaviour |
+| `experiment` | an experiment whose outcome should remain in project memory |
+
+Classify by what the decision is about, not by which files changed. When several fit, pick the main
+one; the reviewer of the generated proposal can change it.
+
+Formatting is forgiven and vocabulary is not. Case, Markdown emphasis or code, a list marker, HTML
+comments, and any explanation after the first word are ignored (`**Architecture** — a new queue
+boundary` reads as `architecture`); in a checklist only the ticked box counts. The first word must
+be one of the six kinds. An empty section, or a checklist with nothing ticked, counts as not
+supplied.
+
+An unrecognised Kind on a labelled PR fails the `validate` job's sections step before merge, while
+it can still be fixed. If such a PR is merged anyway, maintenance does not fail. It proposes the
+entry with `defaultKind`, logs a warning, and notes the fallback on the draft PR.
+
+**Compatibility.** Consumers need no change. A pull request without the section, a template
+without it, and a configuration without `defaultKind` all keep producing `kind: product`, as
+before. To adopt the section, add it to your template. `narrative install` does not modify a
+template that already has the three required headings.
 
 ## Fragment format
 
@@ -613,7 +659,7 @@ The action populates it automatically from the PR's merge timestamp; a hand-auth
 omit it, and same-day fragments without one fall back to filename order as before.
 
 Supported kinds are `architecture`, `product`, `governance`, `operational`, `correction`, and
-`experiment`. Supported statuses are `proposed`, `accepted`, and `superseded`.
+`experiment` (see [Narrative Kind](#narrative-kind)). Supported statuses are `proposed`, `accepted`, and `superseded`.
 
 ## CLI reference
 
@@ -710,6 +756,13 @@ Confirm its body contains non-empty `## Narrative Context`, `## Narrative Decisi
 sections step reports the same problem before merge; if it did not run, check that your workflow
 includes it (the three-file layout's `validate-narrative.yml` scaffolded by earlier versions did
 not).
+
+### The sections step rejects the Narrative Kind
+
+The first word of `## Narrative Kind` must be one of `product`, `architecture`, `governance`,
+`operational`, `correction`, or `experiment`, and a checklist may have only one ticked box. Fix the
+value, or empty the section to use `defaultKind`. The error does not repeat the PR's text, because
+PR bodies are untrusted input.
 
 ### Validation reports that `Narrative.md` is stale
 

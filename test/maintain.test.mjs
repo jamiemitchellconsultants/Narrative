@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -145,4 +145,66 @@ test("a merged labelled PR with an empty section fails visibly and proposes noth
     assert.equal(git(work, "status", "--porcelain"), "");
     assert.equal(spawnSync("git", ["rev-parse", "--verify", "-q", "automation/narrative-pr-7"], { cwd: work }).status, 1);
   }
+});
+
+function proposedFragment(work) {
+  const [file] = readdirSync(join(work, "narrative/entries"));
+  return readFileSync(join(work, "narrative/entries", file), "utf8");
+}
+
+test("records the explicit Narrative Kind and says so on the proposal", () => {
+  const { work } = scenario();
+  git(work, "switch", "-q", "main");
+
+  const { result, requests } = maintain(work, { base: "main", prBody: `## Narrative Kind\n\n**Architecture** — a new queue boundary\n\n${body}` });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(proposedFragment(work), /^kind: architecture$/m);
+  assert.match(readFileSync(join(work, "Narrative.md"), "utf8"), /\| architecture \|/);
+  assert.match(requests.find((request) => request.method === "POST").body.body, /Kind `architecture` was taken from the pull request's Narrative Kind/);
+});
+
+test("uses the configured default kind when the pull request supplies none", () => {
+  const { work } = scenario();
+  git(work, "switch", "-q", "main");
+  const config = JSON.parse(readFileSync(join(work, ".project-narrative.json"), "utf8"));
+  writeFileSync(join(work, ".project-narrative.json"), `${JSON.stringify({ ...config, defaultKind: "governance" }, null, 2)}\n`);
+  commitAll(work, "configure default kind");
+
+  const { result, requests } = maintain(work, { base: "main" });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(proposedFragment(work), /^kind: governance$/m);
+  const proposal = requests.find((request) => request.method === "POST").body.body;
+  assert.match(proposal, /supplied no Narrative Kind, so this proposal uses the configured default kind `governance`/);
+  assert.match(proposal, /Change `kind:` in the fragment/);
+});
+
+test("keeps today's product kind for a consumer with no defaultKind configured", () => {
+  const { work } = scenario();
+  git(work, "switch", "-q", "main");
+  const { defaultKind, ...existing } = JSON.parse(readFileSync(join(work, ".project-narrative.json"), "utf8"));
+  writeFileSync(join(work, ".project-narrative.json"), `${JSON.stringify(existing, null, 2)}\n`);
+  commitAll(work, "configuration written before defaultKind existed");
+
+  const { result } = maintain(work, { base: "main" });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(proposedFragment(work), /^kind: product$/m);
+});
+
+// The sections gate rejects this before merge. If a merge happens anyway (the gate was absent or
+// bypassed), the decision record must not be lost over its classification.
+test("an unrecognised Kind after merge falls back to the default with a warning instead of failing the capture", () => {
+  const { work } = scenario();
+  git(work, "switch", "-q", "main");
+
+  const { result, requests } = maintain(work, { base: "main", prBody: `## Narrative Kind\n\n$(touch pwned) architectural\n\n${body}` });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /::warning::'## Narrative Kind' must start with one of.*Proposing the configured default kind 'product' instead/);
+  assert.doesNotMatch(result.stdout + result.stderr, /touch|architectural/);
+  assert.match(proposedFragment(work), /^kind: product$/m);
+  assert.match(requests.find((request) => request.method === "POST").body.body, /had an unrecognised Narrative Kind, so this proposal uses the configured default kind `product`/);
+  assert.ok(!existsSync(join(work, "pwned")));
 });

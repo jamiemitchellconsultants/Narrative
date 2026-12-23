@@ -13,7 +13,9 @@ It is deliberately not a changelog generator:
 
 - It never invents rationale from code or diffs.
 - A pull request opts in through the configured label.
-- Context, Decision, and Consequences must be supplied explicitly in the pull-request body.
+- Context, Decision, and Consequences must be supplied explicitly in the pull-request body. A
+  Narrative Kind may be supplied too; without one the configured default is used, never a kind
+  inferred from content.
 - Generated wording is proposed on a separate draft pull request.
 - Human review remains the authority that accepts a fragment.
 - Validation, ordering, compilation, and merging are model-free and deterministic.
@@ -68,7 +70,8 @@ Preserve these behaviors unless a reviewed decision explicitly changes them:
   is open. It never commits to the default branch, changes nothing when there is nothing to propose,
   and when pull-request creation is refused it fails visibly, naming the repository setting.
 - The action's `sections` mode fails a pull request carrying the required label whose body lacks a
-  non-empty Narrative Context, Decision, or Consequences section. It reads the event payload only:
+  non-empty Narrative Context, Decision, or Consequences section, or whose optional Narrative Kind
+  is present but unrecognised. It reads the event payload only:
   no token, no network, no checkout. It uses the same section parser as maintenance, so a body the
   pre-merge gate accepts is a body maintenance can capture.
 - `narrative validate` validates fragment schema and content.
@@ -81,6 +84,12 @@ Preserve these behaviors unless a reviewed decision explicitly changes them:
 - Summaries respect the configured character limit without cutting a word or sentence carelessly.
 - The maintenance action ignores unmerged or unlabelled pull requests without fabricating entries.
 - A qualifying merged pull request missing any required narrative section fails visibly.
+- Narrative Kind is optional evidence, read by the same shared parser. Formatting is forgiven
+  (case, emphasis, code, HTML comments, list markers, a single ticked checkbox, any explanation
+  after the first word), but vocabulary is not: the first word must be a canonical kind. Maintenance
+  records the explicit kind, otherwise `defaultKind` from configuration (default `product`). An
+  unrecognised kind after merge falls back to the default with a warning and a note on the proposal,
+  and never fails the capture. Error messages never quote the pull-request body.
 - The action creates or force-updates `automation/narrative-pr-<number>` and opens a separate draft
   proposal against the branch the source pull request merged into, rather than committing accepted
   history directly to that branch or proposing it to a different one.
@@ -167,6 +176,10 @@ For a decision-bearing pull request:
    - `## Narrative Context`
    - `## Narrative Decision`
    - `## Narrative Consequences`
+
+   Optionally add `## Narrative Kind` whose first word is one of `product`, `architecture`,
+   `governance`, `operational`, `correction`, or `experiment` (see the README's Narrative Kind
+   section). Without it the proposal uses the configured default.
 3. Explain why the decision was required, what was chosen, material constraints or alternatives, and
    the resulting trade-offs.
 4. Do not merge while the label or any required section is missing.
@@ -174,7 +187,7 @@ For a decision-bearing pull request:
 For a mechanical change that does not alter project intent:
 
 - Do not apply `narrative-required`.
-- Remove the three Narrative sections from the pull-request description.
+- Remove the Narrative sections from the pull-request description.
 
 In a consumer repository, the post-merge maintenance workflow uses that label and evidence to
 propose a separate draft containing the fragment and regenerated `Narrative.md`.

@@ -42,9 +42,11 @@ below. Relay those follow-ups to the user verbatim — they are the only steps t
 
 - No template anywhere: it creates `.github/pull_request_template.md`.
 - One template (in `.github/`, the root or `docs/`) with none of the three headings: it appends
-  the narrative classification and the headings `## Narrative Context`, `## Narrative Decision`,
-  `## Narrative Consequences`, leaving the existing content untouched.
-- One template that already has all three headings: it keeps it.
+  the narrative classification, an optional `## Narrative Kind` and the headings
+  `## Narrative Context`, `## Narrative Decision`, `## Narrative Consequences`, leaving the
+  existing content untouched.
+- One template that already has all three headings: it keeps it, with or without
+  `## Narrative Kind`. The Kind section is optional, so its absence needs no follow-up.
 - One template with only some of the headings, or several templates (a `PULL_REQUEST_TEMPLATE/`
   directory or more than one location): it changes nothing and prints a follow-up. Surface it — the
   user decides which template gains the missing headings, or labelled PRs will fail visibly. Do not
@@ -122,8 +124,10 @@ honestly; do not weaken validation to make it pass.
 - Do not add the `narrative-required` label to the installation PR itself. Installing the processor
   is a mechanical change; labelling it would recursively create an entry about the tooling.
 - Do not invent Context, Decision, or Consequences content. Those are authored by a human in the PR
-  body; the processor only captures explicit evidence.
-- Do not change the three section heading names or the label spelling — they are public interfaces.
+  body; the processor only captures explicit evidence. `## Narrative Kind` is optional; when it is
+  left out, the proposal uses the configured `defaultKind` and its reviewer can change it.
+- Do not change the narrative section heading names or the label spelling — they are public
+  interfaces.
 
 ## If the user has no terminal
 

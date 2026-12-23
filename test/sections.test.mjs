@@ -115,3 +115,38 @@ test("reads sections exactly as the maintenance action does", () => {
   assert.deepEqual(missingNarrativeSections(complete), []);
   assert.deepEqual(missingNarrativeSections("## Narrative Decision\n\nOnly this.\n"), ["Narrative Context", "Narrative Consequences"]);
 });
+
+test("passes a labelled pull request without a Narrative Kind and names the default as the fallback", () => {
+  const result = sections(pr(complete));
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /No Narrative Kind supplied; the proposal will use the repository's configured default kind/);
+});
+
+test("passes a labelled pull request with a recognised Narrative Kind in any common formatting", () => {
+  for (const value of ["architecture", "`Architecture`", "- [ ] product\n- [x] architecture", "architecture — new boundary"]) {
+    const result = sections(pr(`## Narrative Kind\n\n${value}\n\n${complete}`));
+    assert.equal(result.status, 0, `${value}\n${result.stderr}`);
+    assert.match(result.stdout, /Narrative Kind: architecture\./);
+  }
+});
+
+test("fails a labelled pull request with an unrecognised Narrative Kind before merge without echoing it", () => {
+  const result = sections(pr(`## Narrative Kind\n\n$(touch pwned) architectural\n\n${complete}`));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /::error::'## Narrative Kind' must start with one of: product, architecture/);
+  assert.doesNotMatch(result.stdout + result.stderr, /touch|architectural/);
+  assert.deepEqual(readdirSync(result.cwd).sort(), ["event.json", "no-network.mjs"]);
+});
+
+test("reports a missing section and an unrecognised Kind together", () => {
+  const body = `## Narrative Kind\n\n- [x] product\n- [x] governance\n\n${complete.replace(/## Narrative Decision\n\n[^\n]+\n/, "")}`;
+  const result = sections(pr(body));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /::error::.*Narrative Decision/);
+  assert.match(result.stderr, /::error::'## Narrative Kind' has more than one ticked box/);
+});
+
+test("ignores an invalid Narrative Kind on an unlabelled pull request", () => {
+  const result = sections(pr("## Narrative Kind\n\nnonsense\n", ["documentation"]));
+  assert.equal(result.status, 0, result.stderr);
+});
