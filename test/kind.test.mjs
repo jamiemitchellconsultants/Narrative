@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   narrativeKind, loadConfig, agentInstructions, missingNarrativeSections, ensureTemplateSections,
   DEFAULT_CONFIG, NARRATIVE_KINDS, TEMPLATE_NARRATIVE_BLOCK, SCAFFOLD,
 } from "../bin/narrative.mjs";
+import { makeTempDir } from "./helpers/temp-dir.mjs";
 
 const sections = "\n\n## Narrative Context\n\nc\n\n## Narrative Decision\n\nd\n\n## Narrative Consequences\n\nq\n";
 const withKind = (value) => `## Narrative Kind\n\n${value}${sections}`;
@@ -72,7 +72,7 @@ test("Kind is never a required section", () => {
 });
 
 test("defaultKind defaults to product and must be canonical when configured", () => {
-  const dir = mkdtempSync(join(tmpdir(), "narrative-kind-config-"));
+  const dir = makeTempDir("narrative-kind-config-");
   const path = join(dir, "config.json");
   assert.equal(DEFAULT_CONFIG.defaultKind, "product");
   assert.equal(loadConfig(join(dir, "missing.json")).defaultKind, "product");
@@ -94,7 +94,7 @@ test("the template offers an optional Kind that leaves the default in force unti
 
 test("install leaves an existing template that has the three sections but no Kind unchanged and unflagged", () => {
   const cwd = process.cwd();
-  process.chdir(mkdtempSync(join(tmpdir(), "narrative-kind-template-")));
+  process.chdir(makeTempDir("narrative-kind-template-"));
   try {
     const original = `## Change\n\nx\n${sections}`;
     writeFileSync("pull_request_template.md", original);

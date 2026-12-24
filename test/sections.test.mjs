@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { missingNarrativeSections, pullRequestSection } from "../bin/narrative.mjs";
+import { makeTempDir } from "./helpers/temp-dir.mjs";
 
 const script = resolve("action/github-sections.mjs");
 
@@ -28,7 +28,7 @@ Operations stay pay-per-use.
 // Runs the real sections gate against a pull_request event payload. It needs no token and makes
 // no network request; a fetch that is ever called fails the run.
 function sections(payload, { eventName = "pull_request", requiredLabel } = {}) {
-  const cwd = mkdtempSync(join(tmpdir(), "narrative-sections-"));
+  const cwd = makeTempDir("narrative-sections-");
   const event = join(cwd, "event.json");
   const guard = join(cwd, "no-network.mjs");
   writeFileSync(event, JSON.stringify(payload));

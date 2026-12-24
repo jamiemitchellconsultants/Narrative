@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { SCAFFOLD, WORKFLOW_PATH } from "../bin/narrative.mjs";
+import { makeTempDir } from "./helpers/temp-dir.mjs";
 
 const TOKEN = "test-fixture-token-must-never-be-logged";
 const BRANCH = "automation/narrative-install";
@@ -25,7 +25,7 @@ function commitAll(cwd, message) {
 // A consumer repository whose default branch holds only its own files and the one workflow file the
 // adopter committed by hand, which is all the install job needs to be dispatched.
 function consumer(setup = () => {}) {
-  const root = mkdtempSync(join(tmpdir(), "narrative-install-action-"));
+  const root = makeTempDir("narrative-install-action-");
   const origin = join(root, "origin.git");
   const work = join(root, "work");
   run(root, "git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -48,7 +48,7 @@ function installAction(work, {
   eventName = "workflow_dispatch", ref = "refs/heads/main", existing = [], labelStatus = 201,
   labelCode = "already_exists", prStatus = 201, requiredLabel, instructionsFile,
 } = {}) {
-  const scratch = mkdtempSync(join(tmpdir(), "narrative-install-event-"));
+  const scratch = makeTempDir("narrative-install-event-");
   const event = join(scratch, "event.json");
   const api = join(scratch, "api.mjs");
   const log = join(scratch, "requests.json");

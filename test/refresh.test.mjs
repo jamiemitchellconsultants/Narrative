@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { refreshBranch, selectProposals } from "../action/refresh.mjs";
+import { makeTempDir } from "./helpers/temp-dir.mjs";
 
 const cli = resolve("bin/narrative.mjs");
 
@@ -18,7 +18,7 @@ const git = (cwd, ...args) => run(cwd, "git", args);
 const narrative = (cwd, command) => run(cwd, process.execPath, [cli, command]);
 
 function refreshAction(work, eventName, payload, pulls = []) {
-  const scratch = mkdtempSync(join(tmpdir(), "narrative-refresh-event-"));
+  const scratch = makeTempDir("narrative-refresh-event-");
   const event = join(scratch, "event.json");
   const api = join(scratch, "api.mjs");
   writeFileSync(event, JSON.stringify({ repository: { default_branch: "main" }, ...payload }));
@@ -71,7 +71,7 @@ function commitAll(cwd, message) {
 // Mirrors the observed failure: a proposal branch is cut from main, then main gains another
 // entry, so both sides regenerate the compiled projection and it collides.
 function scenario() {
-  const root = mkdtempSync(join(tmpdir(), "narrative-refresh-"));
+  const root = makeTempDir("narrative-refresh-");
   const origin = join(root, "origin.git");
   const work = join(root, "work");
   run(root, "git", ["init", "-q", "--bare", "-b", "main", origin]);
