@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { parseFragment, render, loadFragments, createFragment, summariseDecision, slugify, install, SCAFFOLD, ACTION_REF } from "../bin/narrative.mjs";
+import { makeTempDir } from "./helpers/temp-dir.mjs";
 
 const repoRoot = process.cwd();
 
@@ -42,7 +42,7 @@ test("rejects an entry without the required decision structure", () => {
 });
 
 test("sorts deterministically and renders durable slug anchors", () => {
-  const root = mkdtempSync(join(tmpdir(), "narrative-"));
+  const root = makeTempDir("narrative-");
   const fragments = join(root, "entries");
   mkdirSync(fragments);
   writeFileSync(join(fragments, "20260721-choose-a-queue.md"), valid);
@@ -54,7 +54,7 @@ test("sorts deterministically and renders durable slug anchors", () => {
 });
 
 test("breaks a same-day tie by sequence rather than alphabetic filename", () => {
-  const root = mkdtempSync(join(tmpdir(), "narrative-"));
+  const root = makeTempDir("narrative-");
   const fragments = join(root, "entries");
   mkdirSync(fragments);
   // "remodel-treasury" merged first but sorts after "migrate-the-model" alphabetically; only the
@@ -71,7 +71,7 @@ test("breaks a same-day tie by sequence rather than alphabetic filename", () => 
 });
 
 test("falls back to filename order when no fragment on the tied date carries a sequence", () => {
-  const root = mkdtempSync(join(tmpdir(), "narrative-"));
+  const root = makeTempDir("narrative-");
   const fragments = join(root, "entries");
   mkdirSync(fragments);
   writeFileSync(join(fragments, "20260727-b-second.md"), valid
@@ -88,7 +88,7 @@ test("rejects a malformed sequence and never renders the field", () => {
     () => parseFragment("20260721-choose-a-queue.md", valid.replace("status: proposed", "status: proposed\nsequence: 2026-07-21")),
     /sequence must be a UTC instant/,
   );
-  const root = mkdtempSync(join(tmpdir(), "narrative-"));
+  const root = makeTempDir("narrative-");
   const fragments = join(root, "entries");
   mkdirSync(fragments);
   writeFileSync(join(fragments, "20260721-choose-a-queue.md"), valid.replace("status: proposed", "status: proposed\nsequence: 2026-07-21T09:30:00Z"));
@@ -100,7 +100,7 @@ test("rejects a malformed sequence and never renders the field", () => {
 });
 
 test("createFragment writes a valid sequence and rejects a malformed one", () => {
-  const root = mkdtempSync(join(tmpdir(), "narrative-"));
+  const root = makeTempDir("narrative-");
   const config = { fragments: join(root, "entries"), summaryMaxCharacters: 240 };
   const entry = { date: "2026-07-27", slug: "with-sequence", title: "With sequence", summary: "Summary", kind: "product", context: "Context", decision: "Decision", consequences: "Consequences", sequence: "2026-07-27T18:51:30Z" };
   const path = createFragment(config, entry);
@@ -109,7 +109,7 @@ test("createFragment writes a valid sequence and rejects a malformed one", () =>
 });
 
 test("makes repeated proposed slugs unique without corrupting metadata", () => {
-  const root = mkdtempSync(join(tmpdir(), "narrative-"));
+  const root = makeTempDir("narrative-");
   const config = { fragments: join(root, "entries"), summaryMaxCharacters: 240 };
   const entry = { date: "2026-07-21", slug: "same-decision", title: "Same", summary: "Same", kind: "product", context: "Context", decision: "Decision", consequences: "Consequences" };
   createFragment(config, entry);
@@ -128,7 +128,7 @@ test("falls back to a word-safe ellipsis when no complete sentence fits", () => 
 });
 
 function inTempRepo(fn) {
-  const root = mkdtempSync(join(tmpdir(), "narrative-install-"));
+  const root = makeTempDir("narrative-install-");
   const previous = process.cwd();
   process.chdir(root);
   try {
@@ -455,7 +455,7 @@ test("install warns when both workflow layouts are present", () => {
 });
 
 test("runs the CLI through an npm-style executable symlink", () => {
-  const root = mkdtempSync(join(tmpdir(), "narrative-cli-"));
+  const root = makeTempDir("narrative-cli-");
   const bin = join(root, "node_modules", ".bin");
   const project = join(root, "project");
   mkdirSync(bin, { recursive: true });

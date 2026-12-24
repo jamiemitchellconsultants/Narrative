@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { makeTempDir } from "./helpers/temp-dir.mjs";
 
 const cli = resolve("bin/narrative.mjs");
 
@@ -23,7 +23,7 @@ function commitAll(cwd, message) {
 // A repository with a default branch and a long-lived release branch cut from it, where the
 // release branch has moved on so the two differ.
 function scenario() {
-  const root = mkdtempSync(join(tmpdir(), "narrative-maintain-"));
+  const root = makeTempDir("narrative-maintain-");
   const origin = join(root, "origin.git");
   const work = join(root, "work");
   run(root, "git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -62,7 +62,7 @@ Operations stay pay-per-use.
 // Runs the real maintenance action against a checkout of the merged base branch. Only the remote
 // API is replaced; it records every request so the proposal's target branch can be asserted.
 function maintain(work, { base, existing = [], prBody = body }) {
-  const scratch = mkdtempSync(join(tmpdir(), "narrative-maintain-event-"));
+  const scratch = makeTempDir("narrative-maintain-event-");
   const event = join(scratch, "event.json");
   const api = join(scratch, "api.mjs");
   const log = join(scratch, "requests.json");
