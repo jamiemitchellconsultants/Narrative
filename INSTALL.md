@@ -11,7 +11,7 @@ content.
 
 ## What one command does
 
-From the root of the consumer repository, with Node.js 20 or newer:
+From the root of the consumer repository, with Node.js 24 or newer:
 
 ```bash
 npx --yes --package=github:jamiemitchellconsultants/Narrative narrative install

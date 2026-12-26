@@ -11,7 +11,7 @@
     "check": "node --check bin/narrative.mjs && node --check action/github-action.mjs && node --check action/github-sections.mjs && node --check action/github-install.mjs && node --check action/refresh.mjs && node --check action/github-refresh.mjs && npm test"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "license": "MIT"
 }
