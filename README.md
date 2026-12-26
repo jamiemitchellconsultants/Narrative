@@ -1,5 +1,7 @@
 # Project Narrative
 
+[![GitHub Marketplace: Narrative Decision Record](https://img.shields.io/badge/Marketplace-Narrative%20Decision%20Record-blue?logo=github)](https://github.com/marketplace/actions/narrative-decision-record)
+
 Project Narrative maintains a reviewable decision history for a GitHub repository. It turns
 explicit decision evidence from merged pull requests into proposed narrative fragments, validates
 those fragments deterministically, and compiles them into `Narrative.md`.
