@@ -24,6 +24,18 @@ inputs:
 runs:
   using: composite
   steps:
+    # The action runs on the runner's own Node.js. Provision the supported version only when the
+    # runner's is older, so a current runner needs no download and the job's PATH is left alone.
+    - name: Check the Node.js version
+      id: node
+      shell: bash
+      run: echo "major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
+    - name: Set up Node.js 24
+      if: fromJSON(steps.node.outputs.major) < 24
+      uses: actions/setup-node@v5
+      with:
+        node-version: 24
+        package-manager-cache: false
     - name: Validate project narrative
       if: inputs.mode == 'check'
       shell: bash

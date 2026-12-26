@@ -25,7 +25,8 @@ the processor contract.
 
 ## Development environment
 
-- Use Node.js 20 or newer.
+- Use Node.js 24 or newer. CI tests Node.js 24 only, and the action provisions Node.js 24 when the
+  runner's Node.js is older.
 - The project uses ECMAScript modules and intentionally has no runtime dependencies.
 - Run tests with `npm test`.
 - Run the complete validation gate with `npm run check`.

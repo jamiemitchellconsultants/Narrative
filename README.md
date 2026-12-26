@@ -64,7 +64,7 @@ same branch and pull request, and does nothing once the installation is merged.
 
 ### From a terminal
 
-From the root of your repository, with Node.js 20 or newer:
+From the root of your repository, with Node.js 24 or newer:
 
 ```bash
 npx --yes --package=github:jamiemitchellconsultants/Narrative narrative install
@@ -123,6 +123,11 @@ keeps working. Replace `@main` with `@v1` in each workflow file to receive only 
 
 The scaffolded workflow uses `actions/checkout@v5`, which runs on Node.js 24. Self-hosted runners
 need runner version 2.327.1 or later.
+
+**Node.js 24.** The CLI requires Node.js 24 or newer; earlier versions are no longer tested. The
+action runs on the runner's own Node.js and, when that is older than 24, first installs Node.js 24
+with `actions/setup-node` for the rest of the job. A self-hosted runner without Node.js 24 therefore
+needs to reach GitHub to download it, or have it in its tool cache.
 
 ### 2. Allow the workflow to create narrative pull requests
 
@@ -206,7 +211,7 @@ first fragment is generated. That is expected.
 
 ### 6. Generate the initial `Narrative.md`
 
-The CLI requires Node.js 20 or newer. From the consumer repository root, run:
+The CLI requires Node.js 24 or newer. From the consumer repository root, run:
 
 ```bash
 npx --yes --package=github:jamiemitchellconsultants/Narrative narrative init
@@ -665,7 +670,7 @@ Supported kinds are `architecture`, `product`, `governance`, `operational`, `cor
 
 ## CLI reference
 
-The CLI requires Node.js 20 or newer and has no runtime dependencies:
+The CLI requires Node.js 24 or newer and has no runtime dependencies:
 
 ```bash
 # Create missing standard files and compile the initial document
